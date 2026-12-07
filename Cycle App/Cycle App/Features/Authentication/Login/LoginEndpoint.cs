@@ -1,7 +1,9 @@
-﻿using Cycle_App.Data;
+using Cycle_App.Common.Errors;
+using Cycle_App.Data;
 using CycleMaintenance.Services.Authentication;
 using Dapper;
 using FastEndpoints;
+using Microsoft.Extensions.Options;
 
 namespace CycleMaintenance.Features.Authentication.Login;
 
@@ -11,15 +13,18 @@ public class LoginEndpoint
     private readonly IDbConnectionFactory _dbConnectionFactory;
     private readonly IPasswordHasher _passwordHasher;
     private readonly IJwtService _jwtService;
+    private readonly JwtSettings _jwtSettings;
 
     public LoginEndpoint(
         IDbConnectionFactory dbConnectionFactory,
         IPasswordHasher passwordHasher,
-        IJwtService jwtService)
+        IJwtService jwtService,
+        IOptions<JwtSettings> jwtSettings)
     {
         _dbConnectionFactory = dbConnectionFactory;
         _passwordHasher = passwordHasher;
         _jwtService = jwtService;
+        _jwtSettings = jwtSettings.Value;
     }
 
     public override void Configure()
@@ -34,40 +39,48 @@ public class LoginEndpoint
     {
         using var connection = _dbConnectionFactory.CreateConnection();
 
-        // 1. Find the user by email.
-        const string sql = """
-            SELECT
-                Id,
-                FirstName,
-                LastName,
-                Email,
-                PhoneNumber,
-                PasswordHash,
-                IsActive
-            FROM Users
-            WHERE Email = @Login;
-            """;
+        // 1. Find user by email or phone number.
+const string sql = """
+    SELECT
+        Id,
+        FirstName,
+        LastName,
+        Email,
+        PhoneNumber,
+        PasswordHash,
+        IsActive
+    FROM Users
+    WHERE
+        LOWER(TRIM(Email)) = LOWER(TRIM(@Login))
+        OR PhoneNumber = @Login;
+    """;
 
-        var user = await connection.QuerySingleOrDefaultAsync<UserLoginRecord>(
-            sql,
-            new
-            {
-                req.Login
-            });
+var user = await connection.QuerySingleOrDefaultAsync<UserLoginRecord>(
+    sql,
+    new
+    {
+        req.Login
+    });
 
         // 2. Don't reveal whether the email exists.
         if (user is null)
         {
-            AddError("Login", "Invalid login credentials.");
-            await Send.ErrorsAsync(401, ct);
+            await this.SendErrorAsync(
+                StatusCodes.Status401Unauthorized,
+                ErrorCodes.InvalidCredentials,
+                "Invalid login credentials.",
+                ct: ct);
             return;
         }
 
         // 3. Check whether the account has been activated.
         if (!user.IsActive)
         {
-            AddError("Login", "Invalid login credentials.");
-            await Send.ErrorsAsync(401, ct);
+            await this.SendErrorAsync(
+                StatusCodes.Status401Unauthorized,
+                ErrorCodes.InvalidCredentials,
+                "Invalid login credentials.",
+                ct: ct);
             return;
         }
 
@@ -77,8 +90,11 @@ public class LoginEndpoint
                 req.Password,
                 user.PasswordHash))
         {
-            AddError("Login", "Invalid login credentials.");
-            await Send.ErrorsAsync(401, ct);
+            await this.SendErrorAsync(
+                StatusCodes.Status401Unauthorized,
+                ErrorCodes.InvalidCredentials,
+                "Invalid login credentials.",
+                ct: ct);
             return;
         }
 
@@ -104,8 +120,31 @@ public class LoginEndpoint
                 })
         ).ToList();
 
+        const string groupSql = """
+            SELECT
+                r.Id,
+                r.Name
+            FROM UserGroups ur
+            INNER JOIN Groups r
+                ON ur.GroupId = r.Id
+            WHERE ur.UserId = @UserId
+              AND r.IsActive = TRUE
+            ORDER BY r.Name;
+            """;
+
+        var groups = (
+            await connection.QueryAsync<RoleResponse>(
+                groupSql,
+                new
+                {
+                    UserId = user.Id
+                })
+        ).ToList();
+
         // 6. Calculate the token expiration time.
-        var expiresAt = DateTime.UtcNow.AddMinutes(60);
+        var expiresAt = DateTime.UtcNow.AddMinutes(_jwtSettings.ExpirationMinutes);
+
+        var expiresAtIst = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(expiresAt, "India Standard Time");
 
         // 7. Generate the JWT.
         var accessToken = _jwtService.GenerateToken(
@@ -118,11 +157,12 @@ public class LoginEndpoint
             new LoginResponse
             {
                 AccessToken = accessToken,
-                ExpiresAt = expiresAt,
+                ExpiresAt = expiresAtIst,
                 UserId = user.Id,
                 FirstName = user.FirstName,
                 Email = user.Email,
-                Roles = roles
+                Roles = roles,
+                Groups = groups
             },
             ct);
     }

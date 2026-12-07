@@ -1,5 +1,6 @@
-﻿namespace Cycle_App.Features.Tickets.UpdateTicket;
+namespace Cycle_App.Features.Tickets.UpdateTicket;
 
+using Cycle_App.Common.Errors;
 using CycleMaintenance.Services.Authentication;
 using Dapper;
 using FastEndpoints;
@@ -95,11 +96,14 @@ public class UpdateTicketEndpoint
 
         if (ticket is null)
         {
-            AddError(
-                "TicketId",
-                "Ticket not found.");
-
-            await Send.ErrorsAsync(404, ct);
+            await this.SendErrorAsync(
+                StatusCodes.Status404NotFound,
+                ErrorCodes.TicketNotFound,
+                "Ticket not found.",
+                "ticketId",
+                ErrorCodes.TicketNotFound,
+                "Ticket not found.",
+                ct);
             return;
         }
 

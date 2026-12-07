@@ -1,4 +1,5 @@
-﻿using Cycle_App.Data;
+using Cycle_App.Common.Errors;
+using Cycle_App.Data;
 using CycleMaintenance.Features.Tickets.GetTicket;
 using Dapper;
 using FastEndpoints;
@@ -111,11 +112,14 @@ public class GetTicketEndpoint
 
         if (ticket is null)
         {
-            AddError(
-                "TicketId",
-                "Ticket not found.");
-
-            await Send.ErrorsAsync(404, ct);
+            await this.SendErrorAsync(
+                StatusCodes.Status404NotFound,
+                ErrorCodes.TicketNotFound,
+                "Ticket not found.",
+                "ticketId",
+                ErrorCodes.TicketNotFound,
+                "Ticket not found.",
+                ct);
             return;
         }
 

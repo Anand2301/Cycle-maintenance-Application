@@ -1,4 +1,5 @@
-﻿using Cycle_App.Data;
+using Cycle_App.Common.Errors;
+using Cycle_App.Data;
 using CycleMaintenance.Services.Authentication;
 using Dapper;
 using FastEndpoints;
@@ -43,8 +44,14 @@ public class ActivateAccountEndpoint
         }
         catch
         {
-            AddError("Token", "Invalid activation token.");
-            await Send.ErrorsAsync(400, ct);
+            await this.SendErrorAsync(
+                StatusCodes.Status400BadRequest,
+                ErrorCodes.InvalidToken,
+                "Invalid activation token.",
+                "token",
+                ErrorCodes.InvalidToken,
+                "Invalid activation token.",
+                ct);
             return;
         }
 
@@ -76,24 +83,42 @@ public class ActivateAccountEndpoint
         // 4. Make sure the token exists.
         if (tokenRecord is null)
         {
-            AddError("Token", "Invalid activation token.");
-            await Send.ErrorsAsync(400, ct);
+            await this.SendErrorAsync(
+                StatusCodes.Status400BadRequest,
+                ErrorCodes.InvalidToken,
+                "Invalid activation token.",
+                "token",
+                ErrorCodes.InvalidToken,
+                "Invalid activation token.",
+                ct);
             return;
         }
 
         // 5. Make sure the token hasn't already been used.
         if (tokenRecord.UsedAt.HasValue)
         {
-            AddError("Token", "This activation token has already been used.");
-            await Send.ErrorsAsync(400, ct);
+            await this.SendErrorAsync(
+                StatusCodes.Status400BadRequest,
+                ErrorCodes.TokenAlreadyUsed,
+                "This activation token has already been used.",
+                "token",
+                ErrorCodes.TokenAlreadyUsed,
+                "This activation token has already been used.",
+                ct);
             return;
         }
 
         // 6. Make sure the token hasn't expired.
         if (tokenRecord.ExpiresAt <= DateTime.UtcNow)
         {
-            AddError("Token", "This activation token has expired.");
-            await Send.ErrorsAsync(400, ct);
+            await this.SendErrorAsync(
+                StatusCodes.Status400BadRequest,
+                ErrorCodes.TokenExpired,
+                "This activation token has expired.",
+                "token",
+                ErrorCodes.TokenExpired,
+                "This activation token has expired.",
+                ct);
             return;
         }
 

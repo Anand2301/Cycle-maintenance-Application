@@ -1,4 +1,5 @@
-﻿using Cycle_App.Data;
+using Cycle_App.Common.Errors;
+using Cycle_App.Data;
 using CycleMaintenance.Services.Authentication;
 using Dapper;
 using FastEndpoints;
@@ -55,11 +56,14 @@ public class GetCycleServiceInfoEndpoint
 
         if (cycle is null)
         {
-            AddError(
-                "CycleId",
-                "Cycle not found.");
-
-            await Send.ErrorsAsync(404, ct);
+            await this.SendErrorAsync(
+                StatusCodes.Status404NotFound,
+                ErrorCodes.CycleNotFound,
+                "Cycle not found.",
+                "cycleId",
+                ErrorCodes.CycleNotFound,
+                "Cycle not found.",
+                ct);
             return;
         }
 

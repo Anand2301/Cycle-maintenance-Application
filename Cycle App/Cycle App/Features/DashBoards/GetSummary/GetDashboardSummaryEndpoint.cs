@@ -1,4 +1,5 @@
-﻿using Cycle_App.Data;
+using Cycle_App.Common.Errors;
+using Cycle_App.Data;
 using CycleMaintenance.Services.Authentication;
 using Dapper;
 using FastEndpoints;
@@ -155,11 +156,11 @@ public class GetDashboardSummaryEndpoint
         }
 
         // Other roles are not allowed to access the dashboard.
-        AddError(
-            "User",
-            "You are not authorized to access the dashboard.");
-
-        await Send.ErrorsAsync(403, ct);
+        await this.SendErrorAsync(
+            StatusCodes.Status403Forbidden,
+            ErrorCodes.Forbidden,
+            "You are not authorized to access the dashboard.",
+            ct: ct);
     }
 
     private class AdminTicketSummary
