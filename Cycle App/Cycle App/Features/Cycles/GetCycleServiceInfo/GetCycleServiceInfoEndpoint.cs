@@ -23,6 +23,7 @@ public class GetCycleServiceInfoEndpoint
     public override void Configure()
     {
         Get("/api/cycles/{CycleId}/service-info");
+        Roles("Admin", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(
@@ -128,21 +129,15 @@ public class GetCycleServiceInfoEndpoint
                     req.CycleId
                 });
 
-        // 5. Employee only gets current service.
-        if (string.Equals(
-                _currentUser.Role,
-                "Employee",
-                StringComparison.OrdinalIgnoreCase))
+        // 5. Technician/Employee (non-Admin) only gets current service.
+        if (_currentUser.IsTechnician && !_currentUser.IsAdmin)
         {
             await Send.OkAsync(response, ct);
             return;
         }
 
         // 6. Admin gets the complete service history.
-        if (string.Equals(
-                _currentUser.Role,
-                "Admin",
-                StringComparison.OrdinalIgnoreCase))
+        if (_currentUser.IsAdmin)
         {
             const string historySql = """
                 SELECT

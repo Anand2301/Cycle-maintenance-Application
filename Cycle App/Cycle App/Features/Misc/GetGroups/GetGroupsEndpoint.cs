@@ -1,4 +1,4 @@
-﻿using Cycle_App.Data;
+using Cycle_App.Data;
 using Dapper;
 using FastEndpoints;
 
@@ -17,6 +17,7 @@ public class GetGroupsEndpoint
     public override void Configure()
     {
         Get("/api/misc/groups");
+        Roles("Admin", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(CancellationToken ct)

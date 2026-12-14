@@ -1,4 +1,4 @@
-﻿using CycleMaintenance.Services.Authentication;
+using CycleMaintenance.Services.Authentication;
 using FastEndpoints;
 
 namespace CycleMaintenance.Features.Test.PasswordHash;
@@ -17,7 +17,7 @@ public class PasswordHashTestEndpoint
     public override void Configure()
     {
         Get("/api/test/password-hash");
-        AllowAnonymous();
+        Roles("Admin");
     }
 
     public override async Task HandleAsync(CancellationToken ct)

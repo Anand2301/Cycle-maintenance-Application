@@ -1,4 +1,4 @@
-﻿
+
 using Cycle_App.Data;
 using CycleMaintenance.Services.Authentication;
 using Dapper;
@@ -26,10 +26,7 @@ public class CreateUserEndpoint
     public override void Configure()
     {
         Post("/api/users");
-
-        // Temporary during development.
-        // Later restrict this endpoint to Admin users.
-        AllowAnonymous();
+        Roles("Admin");
     }
 
     public override async Task HandleAsync(
@@ -175,14 +172,9 @@ transaction.Commit();
 
 
             // 6. Generate activation token
-            var activationToken =
-                await _accountActivationService.CreateActivationTokenAsync(
-                    user.Id,
-                    ct);
-
-            // Temporary development output
-            Console.WriteLine(
-                $"Activation token for user {user.Id}: {activationToken}");
+            await _accountActivationService.CreateActivationTokenAsync(
+                user.Id,
+                ct);
 
             // 7. Return response
             await Send.OkAsync(user, ct);

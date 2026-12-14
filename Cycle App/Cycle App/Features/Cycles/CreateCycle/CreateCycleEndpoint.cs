@@ -1,4 +1,4 @@
-﻿using Cycle_App.Data;
+using Cycle_App.Data;
 using Cycle_App.Features.Cycles.CreateCycle;
 using Dapper;
 using FastEndpoints;
@@ -19,7 +19,7 @@ public class CreateCycleEndpoint
     public override void Configure()
     {
         Post("/api/cycles");
-        AllowAnonymous();
+        Roles("Admin", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(

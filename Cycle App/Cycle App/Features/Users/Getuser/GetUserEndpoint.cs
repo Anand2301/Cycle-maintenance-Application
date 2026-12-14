@@ -20,10 +20,7 @@ public class GetUserEndpoint
     public override void Configure()
     {
         Get("/api/users");
-
-        // Temporary during development.
-        // Later restrict to Admin users.
-        AllowAnonymous();
+        Roles("Admin");
     }
 
     public override async Task HandleAsync(CancellationToken ct)

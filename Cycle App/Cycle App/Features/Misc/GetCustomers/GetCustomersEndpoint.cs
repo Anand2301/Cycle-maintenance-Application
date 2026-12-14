@@ -1,4 +1,4 @@
-﻿using Cycle_App.Data;
+using Cycle_App.Data;
 using Dapper;
 using FastEndpoints;
 
@@ -18,6 +18,7 @@ public class GetCustomersEndpoint
     public override void Configure()
     {
         Get("/api/misc/customers");
+        Roles("Admin", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(

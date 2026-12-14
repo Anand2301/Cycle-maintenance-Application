@@ -1,4 +1,4 @@
-﻿using Cycle_App.Data;
+using Cycle_App.Data;
 using CycleMaintenance.Services.Authentication;
 using Dapper;
 using FastEndpoints;
@@ -22,6 +22,7 @@ public class GetAssignedTicketsEndpoint
     public override void Configure()
     {
         Get("/api/tickets/assigned");
+        Roles("Admin", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(CancellationToken ct)

@@ -19,7 +19,7 @@ public class GetCyclesEndpoint
     public override void Configure()
     {
         Get("/api/cycles");
-        AllowAnonymous();
+        Roles("Admin", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(

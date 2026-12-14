@@ -1,4 +1,5 @@
-﻿using Cycle_App.Data;
+using Cycle_App.Data;
+using CycleMaintenance.Services.Authentication;
 using Dapper;
 using FastEndpoints;
 
@@ -8,16 +9,20 @@ public class GetUsersEndpoint
     : EndpointWithoutRequest<List<GetUsersEndpoint.Response>>
 {
     private readonly IDbConnectionFactory _dbConnectionFactory;
+    private readonly ICurrentUserService _currentUser;
 
     public GetUsersEndpoint(
-        IDbConnectionFactory dbConnectionFactory)
+        IDbConnectionFactory dbConnectionFactory,
+        ICurrentUserService currentUser)
     {
         _dbConnectionFactory = dbConnectionFactory;
+        _currentUser = currentUser;
     }
 
     public override void Configure()
     {
         Get("/api/misc/users");
+        Roles("Admin", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(
@@ -30,13 +35,15 @@ public class GetUsersEndpoint
                 Id,
                 FirstName,
                 LastName,
-                Email
+                CASE WHEN @IsAdmin THEN Email ELSE NULL END AS Email
             FROM Users
             WHERE IsActive = TRUE
             ORDER BY FirstName, LastName;
             """;
 
-        var users = await connection.QueryAsync<Response>(sql);
+        var users = await connection.QueryAsync<Response>(
+            sql,
+            new { IsAdmin = _currentUser.IsAdmin });
 
         await Send.OkAsync(
             users.ToList(),

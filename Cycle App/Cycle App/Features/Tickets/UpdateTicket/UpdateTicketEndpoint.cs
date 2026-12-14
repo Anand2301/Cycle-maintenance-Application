@@ -24,6 +24,7 @@ public class UpdateTicketEndpoint
     public override void Configure()
     {
         Put("/api/tickets/{TicketId}");
+        Roles("Admin", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(
@@ -31,6 +32,52 @@ public class UpdateTicketEndpoint
         CancellationToken ct)
     {
         using var connection = _dbConnectionFactory.CreateConnection();
+
+        const string ownershipSql = """
+            SELECT AssigneeId
+            FROM Tickets
+            WHERE Id = @TicketId;
+            """;
+
+        var existingTicket = await connection.QuerySingleOrDefaultAsync<TicketOwnershipRecord>(
+            ownershipSql,
+            new { req.TicketId });
+
+        if (existingTicket is null)
+        {
+            await this.SendErrorAsync(
+                StatusCodes.Status404NotFound,
+                ErrorCodes.TicketNotFound,
+                "Ticket not found.",
+                "ticketId",
+                ErrorCodes.TicketNotFound,
+                "Ticket not found.",
+                ct);
+            return;
+        }
+
+        if (!_currentUser.IsAdmin)
+        {
+            if (existingTicket.AssigneeId != _currentUser.UserId)
+            {
+                await this.SendErrorAsync(
+                    StatusCodes.Status403Forbidden,
+                    ErrorCodes.Forbidden,
+                    "You do not have permission to modify this ticket.",
+                    ct: ct);
+                return;
+            }
+
+            if (req.AssigneeId.HasValue && req.AssigneeId.Value != _currentUser.UserId)
+            {
+                await this.SendErrorAsync(
+                    StatusCodes.Status403Forbidden,
+                    ErrorCodes.Forbidden,
+                    "Technicians cannot reassign tickets to another user.",
+                    ct: ct);
+                return;
+            }
+        }
 
         const string sql = """
             UPDATE Tickets
@@ -108,5 +155,10 @@ public class UpdateTicketEndpoint
         }
 
         await Send.OkAsync(ticket, ct);
+    }
+
+    private sealed class TicketOwnershipRecord
+    {
+        public Guid? AssigneeId { get; set; }
     }
 }

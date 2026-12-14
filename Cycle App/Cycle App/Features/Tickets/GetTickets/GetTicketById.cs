@@ -1,6 +1,7 @@
 using Cycle_App.Common.Errors;
 using Cycle_App.Data;
 using CycleMaintenance.Features.Tickets.GetTicket;
+using CycleMaintenance.Services.Authentication;
 using Dapper;
 using FastEndpoints;
 
@@ -10,16 +11,20 @@ public class GetTicketEndpoint
     : Endpoint<GetTicketEndpoint.Request, GetTicketResponse>
 {
     private readonly IDbConnectionFactory _dbConnectionFactory;
+    private readonly ICurrentUserService _currentUser;
 
     public GetTicketEndpoint(
-        IDbConnectionFactory dbConnectionFactory)
+        IDbConnectionFactory dbConnectionFactory,
+        ICurrentUserService currentUser)
     {
         _dbConnectionFactory = dbConnectionFactory;
+        _currentUser = currentUser;
     }
 
     public override void Configure()
     {
         Get("/api/tickets/{TicketId}");
+        Roles("Admin", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(
@@ -120,6 +125,16 @@ public class GetTicketEndpoint
                 ErrorCodes.TicketNotFound,
                 "Ticket not found.",
                 ct);
+            return;
+        }
+
+        if (!_currentUser.IsAdmin && ticket.AssigneeId != _currentUser.UserId)
+        {
+            await this.SendErrorAsync(
+                StatusCodes.Status403Forbidden,
+                ErrorCodes.Forbidden,
+                "You do not have permission to access this ticket.",
+                ct: ct);
             return;
         }
 

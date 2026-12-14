@@ -149,8 +149,9 @@ var user = await connection.QuerySingleOrDefaultAsync<UserLoginRecord>(
         // 7. Generate the JWT.
         var accessToken = _jwtService.GenerateToken(
             user.Id,
-            user.Email!,
-            user.FirstName);
+            user.Email,
+            user.FirstName,
+            roles.Select(r => r.Name));
 
         // 8. Return the access token and user information.
         await Send.OkAsync(

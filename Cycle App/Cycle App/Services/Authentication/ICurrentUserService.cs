@@ -1,4 +1,4 @@
-﻿namespace CycleMaintenance.Services.Authentication;
+namespace CycleMaintenance.Services.Authentication;
 
 public interface ICurrentUserService
 {
@@ -6,4 +6,7 @@ public interface ICurrentUserService
     string? Email { get; }
     string? Name { get; }
     string? Role { get; }
+    IReadOnlyList<string> Roles { get; }
+    bool IsAdmin { get; }
+    bool IsTechnician { get; }
 }

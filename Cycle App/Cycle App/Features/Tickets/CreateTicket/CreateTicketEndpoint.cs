@@ -26,6 +26,7 @@ public class CreateTicketEndpoint
     public override void Configure()
     {
         Post("/api/tickets");
+        Roles("Admin", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(

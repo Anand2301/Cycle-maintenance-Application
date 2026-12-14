@@ -23,6 +23,7 @@ public class GetDashboardSummaryEndpoint
     public override void Configure()
     {
         Get("/api/dashboard/summary");
+        Roles("Admin", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(CancellationToken ct)
@@ -30,10 +31,7 @@ public class GetDashboardSummaryEndpoint
         using var connection = _dbConnectionFactory.CreateConnection();
 
         // Admin dashboard
-        if (string.Equals(
-                _currentUser.Role,
-                "Admin",
-                StringComparison.OrdinalIgnoreCase))
+        if (_currentUser.IsAdmin)
         {
             const string sql = """
                 SELECT
@@ -104,11 +102,8 @@ public class GetDashboardSummaryEndpoint
             return;
         }
 
-        // Employee dashboard
-        if (string.Equals(
-                _currentUser.Role,
-                "Employee",
-                StringComparison.OrdinalIgnoreCase))
+        // Employee / Technician dashboard
+        if (_currentUser.IsTechnician)
         {
             const string sql = """
                 SELECT

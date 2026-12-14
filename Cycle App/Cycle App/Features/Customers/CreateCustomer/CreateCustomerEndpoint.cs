@@ -1,4 +1,4 @@
-﻿using Cycle_App.Data;
+using Cycle_App.Data;
 using Cycle_App.Features.Customers.CreateCustomer;
 using Dapper;
 using FastEndpoints;
@@ -19,7 +19,7 @@ public class CreateCustomerEndpoint
     public override void Configure()
     {
         Post("/api/customers");
-        AllowAnonymous();
+        Roles("Admin", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(

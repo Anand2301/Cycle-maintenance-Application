@@ -428,3 +428,5 @@ FodyWeavers.xsd
 *.msm
 *.msp
 api-error-response-analysis.md
+docs
+dbcreation

@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 
 namespace CycleMaintenance.Services.Authentication;
 
@@ -39,9 +39,24 @@ public class CurrentUserService : ICurrentUserService
             .Identity?
             .Name;
 
-    public string? Role =>
+    public string? Role => Roles.FirstOrDefault();
+
+    public IReadOnlyList<string> Roles =>
         _httpContextAccessor.HttpContext?
-        .User
-        .FindFirst(ClaimTypes.Role)?
-        .Value;
+            .User
+            .FindAll(ClaimTypes.Role)
+            .Select(c => c.Value)
+            .Where(v => !string.IsNullOrWhiteSpace(v))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList()
+        ?? [];
+
+    public bool IsAdmin =>
+        Roles.Any(r => string.Equals(r, "Admin", StringComparison.OrdinalIgnoreCase));
+
+    // Existing DB role 'Employee' represents the Service Technician role.
+    public bool IsTechnician =>
+        Roles.Any(r =>
+            string.Equals(r, "Employee", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(r, "Technician", StringComparison.OrdinalIgnoreCase));
 }

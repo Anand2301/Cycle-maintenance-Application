@@ -1,4 +1,4 @@
-﻿using Cycle_App.Data;
+using Cycle_App.Data;
 using Cycle_App.Features.DemoRequests.GetDemoRequests;
 using Dapper;
 using FastEndpoints;
@@ -19,7 +19,7 @@ public class GetDemoRequestsEndpoint
     public override void Configure()
     {
         Get("/api/demo-requests");
-        AllowAnonymous();
+        Roles("Admin");
     }
 
     public override async Task HandleAsync(CancellationToken ct)

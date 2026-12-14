@@ -1,5 +1,6 @@
-﻿using Cycle_App.Data;
+using Cycle_App.Data;
 using CycleMaintenance.Features.Tickets.GetTicket;
+using CycleMaintenance.Services.Authentication;
 using Dapper;
 using FastEndpoints;
 
@@ -9,17 +10,20 @@ public class GetTicketsEndpoint
     : EndpointWithoutRequest<List<GetTicketResponse>>
 {
     private readonly IDbConnectionFactory _dbConnectionFactory;
+    private readonly ICurrentUserService _currentUser;
 
     public GetTicketsEndpoint(
-        IDbConnectionFactory dbConnectionFactory)
+        IDbConnectionFactory dbConnectionFactory,
+        ICurrentUserService currentUser)
     {
         _dbConnectionFactory = dbConnectionFactory;
+        _currentUser = currentUser;
     }
 
     public override void Configure()
     {
         Get("/api/tickets");
-        AllowAnonymous();
+        Roles("Admin", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(CancellationToken ct)
@@ -88,10 +92,18 @@ public class GetTicketsEndpoint
             LEFT JOIN Users ub
                 ON t.UpdatedBy = ub.Id
 
+            WHERE (@IsAdmin = TRUE OR t.AssigneeId = @UserId)
+
             ORDER BY t.CreatedAt DESC;
             """;
 
-        var tickets = await connection.QueryAsync<GetTicketResponse>(sql);
+        var tickets = await connection.QueryAsync<GetTicketResponse>(
+            sql,
+            new
+            {
+                IsAdmin = _currentUser.IsAdmin,
+                UserId = _currentUser.UserId
+            });
 
         await Send.OkAsync(
             tickets.ToList(),

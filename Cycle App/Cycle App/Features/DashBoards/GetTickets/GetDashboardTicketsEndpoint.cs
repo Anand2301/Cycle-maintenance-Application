@@ -23,6 +23,7 @@ public class GetDashboardTicketsEndpoint
     public override void Configure()
     {
         Get("/api/dashboard/tickets");
+        Roles("Admin", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(CancellationToken ct)
@@ -77,15 +78,9 @@ public class GetDashboardTicketsEndpoint
             LIMIT 10;
             """;
 
-        var isAdmin = string.Equals(
-            _currentUser.Role,
-            "Admin",
-            StringComparison.OrdinalIgnoreCase);
+        var isAdmin = _currentUser.IsAdmin;
 
-        var isEmployee = string.Equals(
-            _currentUser.Role,
-            "Employee",
-            StringComparison.OrdinalIgnoreCase);
+        var isEmployee = _currentUser.IsTechnician;
 
         if (!isAdmin && !isEmployee)
         {

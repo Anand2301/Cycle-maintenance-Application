@@ -19,9 +19,7 @@ public class DeleteUserEndpoint : EndpointWithoutRequest
     public override void Configure()
     {
         Delete("/api/users/{id}");
-        
-        // Development only
-        AllowAnonymous();
+        Roles("Admin");
     }
 
     public override async Task HandleAsync(CancellationToken ct)

@@ -123,7 +123,8 @@ builder.Services
                 IssuerSigningKey = new SymmetricSecurityKey(
                     Encoding.UTF8.GetBytes(jwtSettings.Secret)),
 
-                ValidateIssuerSigningKey = true
+                ValidateIssuerSigningKey = true,
+                RoleClaimType = System.Security.Claims.ClaimTypes.Role
             };
 
         options.Events = new JwtBearerEvents
@@ -180,13 +181,15 @@ builder.Services
 
 
 
-Console.WriteLine(
-    $"JWT Secret loaded: {!string.IsNullOrWhiteSpace(jwtSettings.Secret)}");
-
-Console.WriteLine(
-    $"JWT Secret length: {Encoding.UTF8.GetByteCount(jwtSettings.Secret)}");
 // Authorization
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("AdminOnly", policy =>
+        policy.RequireRole("Admin"));
+
+    options.AddPolicy("TechnicianOrAdmin", policy =>
+        policy.RequireRole("Admin", "Employee", "Technician"));
+});
 
 // CORS
 builder.Services.AddCors(options =>
