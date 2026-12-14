@@ -1,4 +1,4 @@
-﻿using FastEndpoints;
+using FastEndpoints;
 using FluentValidation;
 
 namespace Cycle_App.Features.Tickets.CreateTicket;
@@ -20,10 +20,6 @@ public class CreateTicketValidator : Validator<CreateTicketRequest>
             .When(x => !string.IsNullOrWhiteSpace(x.CompanyName))
             .WithMessage("Company name cannot exceed 200 characters.");
 
-        RuleFor(x => x.StatusId)
-            .NotEmpty()
-            .WithMessage("Status is required.");
-
         RuleFor(x => x.PriorityId)
             .NotEmpty()
             .WithMessage("Priority is required.");
@@ -36,6 +32,7 @@ public class CreateTicketValidator : Validator<CreateTicketRequest>
 
         RuleFor(x => x.ContactEmail)
             .EmailAddress()
+            .MaximumLength(255)
             .When(x => !string.IsNullOrWhiteSpace(x.ContactEmail))
             .WithMessage("Please provide a valid email address.");
 

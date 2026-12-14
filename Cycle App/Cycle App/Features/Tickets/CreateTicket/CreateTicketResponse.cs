@@ -1,8 +1,10 @@
-﻿namespace Cycle_App.Features.Tickets.CreateTicket;
+namespace Cycle_App.Features.Tickets.CreateTicket;
 
 public class CreateTicketResponse
 {
     public Guid Id { get; set; }
+
+    public Guid ServiceCenterId { get; set; }
 
     public Guid CustomerId { get; set; }
 
@@ -22,5 +24,9 @@ public class CreateTicketResponse
 
     public string? Description { get; set; }
 
+    public bool IsLocked { get; set; }
+
     public DateTime CreatedAt { get; set; }
+
+    public Guid CreatedBy { get; set; }
 }

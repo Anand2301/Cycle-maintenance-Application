@@ -545,5 +545,38 @@ public class CustomerAndBicycleLifecycleTests : IClassFixture<ApiIntegrationTest
         Assert.Equal(HttpStatusCode.Forbidden, (await custClient.PostAsJsonAsync("/api/customers", new { Name = "X", PhoneNumber = "+919876543210" })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await custClient.GetAsync("/api/cycles")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await custClient.PostAsJsonAsync("/api/cycles", new { CustomerId = Guid.NewGuid(), Brand = "B", Model = "M", SerialNumber = "S" })).StatusCode);
+
+        // Phase 03.4 reconciliation: Employee and Technician cannot DELETE customers or bicycles (Admin only)
+        using var adminClient = _factory.CreateClient();
+        var (_, adminToken) = await CreateAndLoginUserAsync(adminClient, "Admin");
+        adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+
+        var custResp = await adminClient.PostAsJsonAsync("/api/customers", new
+        {
+            Name = "Auth Delete Target",
+            PhoneNumber = $"+919{Random.Shared.Next(100000000, 999999999)}"
+        });
+        var cust = await custResp.Content.ReadFromJsonAsync<CreateCustomerResponse>();
+        var cycResp = await adminClient.PostAsJsonAsync("/api/cycles", new
+        {
+            CustomerId = cust!.Id,
+            Brand = "Trek",
+            Model = "Marlin 5",
+            SerialNumber = $"AUTH-{Guid.NewGuid():N}"[..16]
+        });
+        var cyc = await cycResp.Content.ReadFromJsonAsync<CreateCycleResponse>();
+
+        foreach (var staffRole in new[] { "Employee", "Technician" })
+        {
+            using var staffClient = _factory.CreateClient();
+            var (_, staffToken) = await CreateAndLoginUserAsync(staffClient, staffRole);
+            staffClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", staffToken);
+            Assert.Equal(HttpStatusCode.Forbidden, (await staffClient.DeleteAsync($"/api/customers/{cust.Id}")).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await staffClient.DeleteAsync($"/api/cycles/{cyc!.Id}")).StatusCode);
+        }
+
+        // Admin succeeds
+        Assert.Equal(HttpStatusCode.NoContent, (await adminClient.DeleteAsync($"/api/cycles/{cyc!.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await adminClient.DeleteAsync($"/api/customers/{cust.Id}")).StatusCode);
     }
 }

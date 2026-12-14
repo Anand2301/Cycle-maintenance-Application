@@ -1,9 +1,10 @@
-﻿namespace Cycle_App.Features.Tickets.UpdateTicket;
-
+namespace Cycle_App.Features.Tickets.UpdateTicket;
 
 public class UpdateTicketResponse
 {
     public Guid Id { get; set; }
+
+    public Guid ServiceCenterId { get; set; }
 
     public Guid CustomerId { get; set; }
 
@@ -22,6 +23,8 @@ public class UpdateTicketResponse
     public string? ContactEmail { get; set; }
 
     public string? Description { get; set; }
+
+    public bool IsLocked { get; set; }
 
     public DateTime CreatedAt { get; set; }
 

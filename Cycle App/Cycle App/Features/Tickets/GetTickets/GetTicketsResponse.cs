@@ -1,14 +1,18 @@
-﻿namespace CycleMaintenance.Features.Tickets.GetTicket;
+namespace CycleMaintenance.Features.Tickets.GetTicket;
 
 public class GetTicketResponse
 {
     public Guid Id { get; set; }
+
+    public Guid ServiceCenterId { get; set; }
 
     public Guid CustomerId { get; set; }
 
     public Guid CycleId { get; set; }
 
     public string CustomerName { get; set; } = string.Empty;
+
+    public string? Brand { get; set; }
 
     public string CycleModel { get; set; } = string.Empty;
 
@@ -34,9 +38,23 @@ public class GetTicketResponse
 
     public string? Description { get; set; }
 
+    public bool IsLocked { get; set; }
+
+    public decimal? FinalAmount { get; set; }
+
+    public DateTime? CompletedAt { get; set; }
+
+    public DateTime? CancelledAt { get; set; }
+
+    public string? CancellationReason { get; set; }
+
     public DateTime CreatedAt { get; set; }
 
     public DateTime? UpdatedAt { get; set; }
+
+    public Guid? UpdatedBy { get; set; }
+
+    public string? UpdatedByName { get; set; }
 
     public string? UDF1 { get; set; }
     public string? UDF2 { get; set; }

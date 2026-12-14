@@ -22,7 +22,7 @@ public class DeleteCustomerEndpoint : EndpointWithoutRequest
     public override void Configure()
     {
         Delete("/api/customers/{id}");
-        Roles("Admin", "Employee", "Technician");
+        Roles("Admin");
     }
 
     public override async Task HandleAsync(CancellationToken ct)

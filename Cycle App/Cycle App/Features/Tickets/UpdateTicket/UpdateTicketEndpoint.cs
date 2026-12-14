@@ -1,11 +1,10 @@
 namespace Cycle_App.Features.Tickets.UpdateTicket;
 
 using Cycle_App.Common.Errors;
+using Cycle_App.Data;
 using CycleMaintenance.Services.Authentication;
 using Dapper;
 using FastEndpoints;
-using global::Cycle_App.Data;
-
 
 public class UpdateTicketEndpoint
     : Endpoint<UpdateTicketRequest, UpdateTicketResponse>
@@ -31,134 +30,357 @@ public class UpdateTicketEndpoint
         UpdateTicketRequest req,
         CancellationToken ct)
     {
-        using var connection = _dbConnectionFactory.CreateConnection();
+        const int maxAttempts = 3;
+        await using var connection = await _dbConnectionFactory.CreateOpenConnectionAsync(ct);
 
-        const string ownershipSql = """
-            SELECT AssigneeId
-            FROM Tickets
-            WHERE Id = @TicketId;
-            """;
-
-        var existingTicket = await connection.QuerySingleOrDefaultAsync<TicketOwnershipRecord>(
-            ownershipSql,
-            new { req.TicketId });
-
-        if (existingTicket is null)
+        for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
-            await this.SendErrorAsync(
-                StatusCodes.Status404NotFound,
-                ErrorCodes.TicketNotFound,
-                "Ticket not found.",
-                "ticketId",
-                ErrorCodes.TicketNotFound,
-                "Ticket not found.",
-                ct);
-            return;
-        }
+            // Pre-lock snapshot to determine which Users rows to lock before locking Tickets (global order: Users -> Tickets)
+            const string snapshotSql = """
+                SELECT AssigneeId
+                FROM Tickets
+                WHERE Id = @TicketId
+                  AND DeletedAt IS NULL;
+                """;
 
-        if (!_currentUser.IsAdmin)
-        {
-            if (existingTicket.AssigneeId != _currentUser.UserId)
+            var snapshot = await connection.QuerySingleOrDefaultAsync<TicketSnapshot>(
+                new CommandDefinition(snapshotSql, new { req.TicketId }, cancellationToken: ct));
+
+            if (snapshot is null)
             {
                 await this.SendErrorAsync(
-                    StatusCodes.Status403Forbidden,
-                    ErrorCodes.Forbidden,
-                    "You do not have permission to modify this ticket.",
-                    ct: ct);
+                    StatusCodes.Status404NotFound,
+                    ErrorCodes.TicketNotFound,
+                    "Ticket not found.",
+                    "ticketId",
+                    ErrorCodes.TicketNotFound,
+                    "Ticket not found.",
+                    ct);
                 return;
             }
 
-            if (req.AssigneeId.HasValue && req.AssigneeId.Value != _currentUser.UserId)
+            await using var transaction = await connection.BeginTransactionWithActorAsync(_currentUser.UserId, ct);
+
+            try
             {
-                await this.SendErrorAsync(
-                    StatusCodes.Status403Forbidden,
-                    ErrorCodes.Forbidden,
-                    "Technicians cannot reassign tickets to another user.",
-                    ct: ct);
+                var usersToLock = new List<Guid>();
+                if (snapshot.AssigneeId.HasValue && snapshot.AssigneeId.Value != Guid.Empty)
+                {
+                    usersToLock.Add(snapshot.AssigneeId.Value);
+                }
+
+                Guid? requestedAssigneeId = req.AssigneeId.HasValue && req.AssigneeId.Value != Guid.Empty
+                    ? req.AssigneeId.Value
+                    : null;
+
+                if (requestedAssigneeId.HasValue)
+                {
+                    usersToLock.Add(requestedAssigneeId.Value);
+                }
+
+                // 1. Lock Users rows in deterministic ID order BEFORE locking Tickets
+                await TicketLifecycleHelper.LockUsersForShareAsync(
+                    connection,
+                    transaction,
+                    usersToLock,
+                    ct);
+
+                // 2. Lock target Ticket row
+                const string lockTicketSql = """
+                    SELECT Id, ServiceCenterId, StatusId, PriorityId, AssigneeId, IsLocked
+                    FROM Tickets
+                    WHERE Id = @TicketId
+                      AND DeletedAt IS NULL
+                    FOR UPDATE;
+                    """;
+
+                var lockedTicket = await connection.QuerySingleOrDefaultAsync<LockedTicketRow>(
+                    new CommandDefinition(lockTicketSql, new { req.TicketId }, transaction: transaction, cancellationToken: ct));
+
+                if (lockedTicket is null)
+                {
+                    await transaction.RollbackAsync(ct);
+                    await this.SendErrorAsync(
+                        StatusCodes.Status404NotFound,
+                        ErrorCodes.TicketNotFound,
+                        "Ticket not found.",
+                        "ticketId",
+                        ErrorCodes.TicketNotFound,
+                        "Ticket not found.",
+                        ct);
+                    return;
+                }
+
+                // If AssigneeId changed concurrently before we acquired Tickets FOR UPDATE and was not locked, retry cleanly
+                if (lockedTicket.AssigneeId != snapshot.AssigneeId &&
+                    lockedTicket.AssigneeId.HasValue &&
+                    !usersToLock.Contains(lockedTicket.AssigneeId.Value))
+                {
+                    await transaction.RollbackAsync(ct);
+                    if (attempt < maxAttempts)
+                    {
+                        continue;
+                    }
+
+                    await this.SendErrorAsync(
+                        StatusCodes.Status409Conflict,
+                        ErrorCodes.Conflict,
+                        "Ticket assignment changed concurrently. Please retry.",
+                        "assigneeId",
+                        ErrorCodes.Conflict,
+                        "Concurrent assignment conflict.",
+                        ct);
+                    return;
+                }
+
+                if (!_currentUser.IsAdmin)
+                {
+                    if (lockedTicket.AssigneeId != _currentUser.UserId)
+                    {
+                        await transaction.RollbackAsync(ct);
+                        await this.SendErrorAsync(
+                            StatusCodes.Status403Forbidden,
+                            ErrorCodes.Forbidden,
+                            "You do not have permission to modify this ticket.",
+                            ct: ct);
+                        return;
+                    }
+
+                    if (requestedAssigneeId.HasValue && requestedAssigneeId.Value != _currentUser.UserId)
+                    {
+                        await transaction.RollbackAsync(ct);
+                        await this.SendErrorAsync(
+                            StatusCodes.Status403Forbidden,
+                            ErrorCodes.Forbidden,
+                            "Technicians cannot reassign tickets to another user.",
+                            "assigneeId",
+                            ErrorCodes.Forbidden,
+                            "Admin role is required to reassign tickets.",
+                            ct);
+                        return;
+                    }
+                }
+
+                var (currentStatus, currentStatusFailure) = await TicketLifecycleHelper.ResolveStatusByIdAsync(
+                    connection,
+                    transaction,
+                    lockedTicket.StatusId,
+                    ct);
+
+                if (currentStatusFailure is not null)
+                {
+                    await transaction.RollbackAsync(ct);
+                    await this.SendErrorAsync(
+                        currentStatusFailure.StatusCode,
+                        currentStatusFailure.ErrorCode,
+                        currentStatusFailure.Message,
+                        currentStatusFailure.Field,
+                        currentStatusFailure.ErrorCode,
+                        currentStatusFailure.Message,
+                        ct);
+                    return;
+                }
+
+                if (lockedTicket.IsLocked || TicketLifecycleHelper.TerminalStatuses.Contains(currentStatus!.Name))
+                {
+                    await transaction.RollbackAsync(ct);
+                    var code = lockedTicket.IsLocked || string.Equals(currentStatus!.Name, "Completed", StringComparison.OrdinalIgnoreCase)
+                        ? ErrorCodes.TicketLocked
+                        : ErrorCodes.InvalidStatusTransition;
+                    await this.SendErrorAsync(
+                        StatusCodes.Status409Conflict,
+                        code,
+                        $"Ticket in '{currentStatus!.Name}' state cannot be modified.",
+                        "statusId",
+                        code,
+                        "Locked or terminal tickets cannot be updated.",
+                        ct);
+                    return;
+                }
+
+                if (req.PriorityId.HasValue && req.PriorityId.Value != Guid.Empty)
+                {
+                    var priorityFailure = await TicketLifecycleHelper.ValidatePriorityAsync(
+                        connection,
+                        transaction,
+                        req.PriorityId.Value,
+                        ct);
+                    if (priorityFailure is not null)
+                    {
+                        await transaction.RollbackAsync(ct);
+                        await this.SendErrorAsync(
+                            priorityFailure.StatusCode,
+                            priorityFailure.ErrorCode,
+                            priorityFailure.Message,
+                            priorityFailure.Field,
+                            priorityFailure.ErrorCode,
+                            priorityFailure.Message,
+                            ct);
+                        return;
+                    }
+                }
+
+                var effectiveAssigneeId = requestedAssigneeId ?? lockedTicket.AssigneeId;
+
+                if (requestedAssigneeId.HasValue)
+                {
+                    var assigneeFailure = await TicketLifecycleHelper.ValidateAssigneeEligibilityAsync(
+                        connection,
+                        transaction,
+                        requestedAssigneeId.Value,
+                        lockedTicket.ServiceCenterId,
+                        ct);
+                    if (assigneeFailure is not null)
+                    {
+                        await transaction.RollbackAsync(ct);
+                        await this.SendErrorAsync(
+                            assigneeFailure.StatusCode,
+                            assigneeFailure.ErrorCode,
+                            assigneeFailure.Message,
+                            assigneeFailure.Field,
+                            assigneeFailure.ErrorCode,
+                            assigneeFailure.Message,
+                            ct);
+                        return;
+                    }
+                }
+
+                Guid targetStatusId = lockedTicket.StatusId;
+                if (req.StatusId.HasValue && req.StatusId.Value != Guid.Empty)
+                {
+                    var (targetStatus, targetStatusFailure) = await TicketLifecycleHelper.ResolveStatusByIdAsync(
+                        connection,
+                        transaction,
+                        req.StatusId.Value,
+                        ct);
+                    if (targetStatusFailure is not null)
+                    {
+                        await transaction.RollbackAsync(ct);
+                        await this.SendErrorAsync(
+                            targetStatusFailure.StatusCode,
+                            targetStatusFailure.ErrorCode,
+                            targetStatusFailure.Message,
+                            targetStatusFailure.Field,
+                            targetStatusFailure.ErrorCode,
+                            targetStatusFailure.Message,
+                            ct);
+                        return;
+                    }
+
+                    var transitionFailure = TicketLifecycleHelper.ValidateGenericTransition(
+                        currentStatus!.Name,
+                        targetStatus!.Name,
+                        effectiveAssigneeId.HasValue);
+
+                    if (transitionFailure is not null)
+                    {
+                        await transaction.RollbackAsync(ct);
+                        await this.SendErrorAsync(
+                            transitionFailure.StatusCode,
+                            transitionFailure.ErrorCode,
+                            transitionFailure.Message,
+                            transitionFailure.Field,
+                            transitionFailure.ErrorCode,
+                            transitionFailure.Message,
+                            ct);
+                        return;
+                    }
+
+                    targetStatusId = targetStatus.Id;
+                }
+
+                const string updateSql = """
+                    UPDATE Tickets
+                    SET
+                        StatusId = @StatusId,
+                        PriorityId = COALESCE(@PriorityId, PriorityId),
+                        AssigneeId = @AssigneeId,
+                        ContactPhone = COALESCE(@ContactPhone, ContactPhone),
+                        ContactEmail = COALESCE(@ContactEmail, ContactEmail),
+                        Description = COALESCE(@Description, Description),
+                        UpdatedAt = NOW(),
+                        UDF1 = COALESCE(@UDF1, UDF1),
+                        UDF2 = COALESCE(@UDF2, UDF2),
+                        UDF3 = COALESCE(@UDF3, UDF3),
+                        UDF4 = COALESCE(@UDF4, UDF4),
+                        UDF5 = COALESCE(@UDF5, UDF5),
+                        UDF6 = COALESCE(@UDF6, UDF6),
+                        UDF7 = COALESCE(@UDF7, UDF7),
+                        UDF8 = COALESCE(@UDF8, UDF8),
+                        UDF9 = COALESCE(@UDF9, UDF9),
+                        UDF10 = COALESCE(@UDF10, UDF10),
+                        UpdatedBy = @UpdatedBy
+                    WHERE Id = @TicketId
+                      AND DeletedAt IS NULL
+                    RETURNING
+                        Id,
+                        ServiceCenterId,
+                        CustomerId,
+                        CycleId,
+                        CompanyName,
+                        StatusId,
+                        PriorityId,
+                        AssigneeId,
+                        ContactPhone,
+                        ContactEmail,
+                        Description,
+                        IsLocked,
+                        CreatedAt,
+                        UpdatedAt,
+                        UpdatedBy;
+                    """;
+
+                var updated = await connection.QuerySingleAsync<UpdateTicketResponse>(
+                    new CommandDefinition(
+                        updateSql,
+                        new
+                        {
+                            req.TicketId,
+                            StatusId = targetStatusId,
+                            PriorityId = req.PriorityId.HasValue && req.PriorityId.Value != Guid.Empty ? req.PriorityId : null,
+                            AssigneeId = effectiveAssigneeId,
+                            ContactPhone = string.IsNullOrWhiteSpace(req.ContactPhone) ? null : req.ContactPhone.Trim(),
+                            ContactEmail = string.IsNullOrWhiteSpace(req.ContactEmail) ? null : req.ContactEmail.Trim(),
+                            req.Description,
+                            req.UDF1,
+                            req.UDF2,
+                            req.UDF3,
+                            req.UDF4,
+                            req.UDF5,
+                            req.UDF6,
+                            req.UDF7,
+                            req.UDF8,
+                            req.UDF9,
+                            req.UDF10,
+                            UpdatedBy = _currentUser.UserId
+                        },
+                        transaction: transaction,
+                        cancellationToken: ct));
+
+                await transaction.CommitAsync(ct);
+                await Send.OkAsync(updated, ct);
                 return;
             }
-        }
-
-        const string sql = """
-            UPDATE Tickets
-            SET
-                StatusId = COALESCE(@StatusId, StatusId),
-                PriorityId = COALESCE(@PriorityId, PriorityId),
-                AssigneeId = COALESCE(@AssigneeId, AssigneeId),
-                ContactPhone = COALESCE(@ContactPhone, ContactPhone),
-                ContactEmail = COALESCE(@ContactEmail, ContactEmail),
-                Description = COALESCE(@Description, Description),
-                UpdatedAt = NOW(),
-                UDF1= COALESCE(@UDF1,UDF1), 
-                UDF2= COALESCE(@UDF2,UDF2), 
-                UDF3= COALESCE(@UDF3,UDF3), 
-                UDF4= COALESCE(@UDF4,UDF4), 
-                UDF5= COALESCE(@UDF5,UDF5), 
-                UDF6= COALESCE(@UDF6,UDF6), 
-                UDF7= COALESCE(@UDF7,UDF7), 
-                UDF8= COALESCE(@UDF8,UDF8), 
-                UDF9= COALESCE(@UDF9,UDF9), 
-                UDF10= COALESCE(@UDF10,UDF10), 
-                UpdatedBy = @UpdatedBy
-            WHERE Id = @TicketId
-            RETURNING
-                Id,
-                CustomerId,
-                CycleId,
-                CompanyName,
-                StatusId,
-                PriorityId,
-                AssigneeId,
-                ContactPhone,
-                ContactEmail,
-                Description,
-                CreatedAt,
-                UpdatedAt,
-                UpdatedBy;
-            """;
-
-        var ticket = await connection.QuerySingleOrDefaultAsync<UpdateTicketResponse>(
-            sql,
-            new
+            catch
             {
-                req.TicketId,
-                req.StatusId,
-                req.PriorityId,
-                req.AssigneeId,
-                req.ContactPhone,
-                req.ContactEmail,
-                req.Description,
-                req.UDF1,
-                req.UDF2,
-                req.UDF3,
-                req.UDF4,
-                req.UDF5,
-                req.UDF6,
-                req.UDF7,
-                req.UDF8,
-                req.UDF9,
-                req.UDF10,
-                UpdatedBy = _currentUser.UserId
-            });
-
-        if (ticket is null)
-        {
-            await this.SendErrorAsync(
-                StatusCodes.Status404NotFound,
-                ErrorCodes.TicketNotFound,
-                "Ticket not found.",
-                "ticketId",
-                ErrorCodes.TicketNotFound,
-                "Ticket not found.",
-                ct);
-            return;
+                await transaction.RollbackAsync(ct);
+                throw;
+            }
         }
-
-        await Send.OkAsync(ticket, ct);
     }
 
-    private sealed class TicketOwnershipRecord
+    private sealed class TicketSnapshot
     {
         public Guid? AssigneeId { get; set; }
+    }
+
+    private sealed class LockedTicketRow
+    {
+        public Guid Id { get; set; }
+        public Guid ServiceCenterId { get; set; }
+        public Guid StatusId { get; set; }
+        public Guid PriorityId { get; set; }
+        public Guid? AssigneeId { get; set; }
+        public bool IsLocked { get; set; }
     }
 }

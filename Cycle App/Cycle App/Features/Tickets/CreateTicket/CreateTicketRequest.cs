@@ -1,4 +1,4 @@
-﻿namespace Cycle_App.Features.Tickets.CreateTicket;
+namespace Cycle_App.Features.Tickets.CreateTicket;
 
 public class CreateTicketRequest
 {
@@ -6,9 +6,11 @@ public class CreateTicketRequest
 
     public Guid CycleId { get; set; }
 
+    public Guid? ServiceCenterId { get; set; }
+
     public string? CompanyName { get; set; }
 
-    public Guid StatusId { get; set; }
+    public Guid? StatusId { get; set; }
 
     public Guid PriorityId { get; set; }
 
