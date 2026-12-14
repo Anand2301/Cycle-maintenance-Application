@@ -6,11 +6,23 @@ public class CreateCycleResponse
 
     public Guid CustomerId { get; set; }
 
+    public string Brand { get; set; } = string.Empty;
+
     public string Model { get; set; } = string.Empty;
 
-    public string? SerialNumber { get; set; }
+    public string BicycleType { get; set; } = "Other";
+
+    public string SerialNumber { get; set; } = string.Empty;
+
+    public string? Colour { get; set; }
+
+    public DateOnly? PurchaseDate { get; set; }
+
+    public string? Notes { get; set; }
 
     public Guid QrToken { get; set; }
+
+    public bool IsActive { get; set; }
 
     public DateTime CreatedAt { get; set; }
 }

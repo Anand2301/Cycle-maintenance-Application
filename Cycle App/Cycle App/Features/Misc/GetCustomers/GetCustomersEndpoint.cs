@@ -33,7 +33,9 @@ public class GetCustomersEndpoint
                 PhoneNumber,
                 Email,
                 Address
-            FROM Customers
+            FROM CustomerProfiles
+            WHERE IsActive = TRUE
+              AND DeletedAt IS NULL
             ORDER BY Name;
             """;
 

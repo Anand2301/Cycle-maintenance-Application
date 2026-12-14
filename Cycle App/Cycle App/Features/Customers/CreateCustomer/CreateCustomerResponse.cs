@@ -1,4 +1,4 @@
-﻿namespace CycleMaintenance.Features.Customers.CreateCustomer;
+﻿namespace Cycle_App.Features.Customers.CreateCustomer;
 
 public class CreateCustomerResponse
 {
@@ -11,6 +11,12 @@ public class CreateCustomerResponse
     public string? Email { get; set; }
 
     public string? Address { get; set; }
+
+    public string PreferredContactChannel { get; set; } = "WhatsApp";
+
+    public string? Notes { get; set; }
+
+    public bool IsActive { get; set; }
 
     public DateTime CreatedAt { get; set; }
 }

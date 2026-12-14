@@ -31,12 +31,14 @@ public class GetCustomerCyclesEndpoint
         const string sql = """
             SELECT
                 Id,
+                Brand,
                 Model,
                 SerialNumber
             FROM Cycles
             WHERE CustomerId = @CustomerId
               AND IsActive = TRUE
-            ORDER BY SerialNumber;
+              AND DeletedAt IS NULL
+            ORDER BY Brand NULLS LAST, Model, SerialNumber NULLS LAST;
             """;
 
         var cycles = await connection.QueryAsync<Response>(
@@ -57,6 +59,7 @@ public class GetCustomerCyclesEndpoint
     public class Response
     {
         public Guid Id { get; set; }
+        public string? Brand { get; set; }
         public string? Model { get; set; }
         public string? SerialNumber { get; set; }
     }

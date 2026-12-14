@@ -1,12 +1,12 @@
-
 using Cycle_App.Data;
+using CycleMaintenance.Features.Cycles.GetCycle;
 using Dapper;
 using FastEndpoints;
 
 namespace CycleMaintenance.Features.Cycles.GetCycle;
 
 public class GetCyclesEndpoint
-    : Endpoint<EmptyRequest, List<GetCyclesResponse>>
+    : Endpoint<GetCyclesRequest, List<GetCyclesResponse>>
 {
     private readonly IDbConnectionFactory _dbConnectionFactory;
 
@@ -23,30 +23,54 @@ public class GetCyclesEndpoint
     }
 
     public override async Task HandleAsync(
-        EmptyRequest req,
+        GetCyclesRequest req,
         CancellationToken ct)
     {
-        using var connection = _dbConnectionFactory.CreateConnection();
+        var searchPattern = string.IsNullOrWhiteSpace(req.Search)
+            ? null
+            : $"%{req.Search.Trim()}%";
+
+        await using var connection = await _dbConnectionFactory.CreateOpenConnectionAsync(ct);
 
         const string sql = """
-    SELECT
-        c.Id,
-        c.CustomerId,
-        cu.Name AS CustomerName,
-        c.Model,
-        c.SerialNumber,
-        c.QrToken,
-        c.CreatedAt
-    FROM Cycles c
-    LEFT JOIN Customers cu ON cu.Id = c.CustomerId
-    ORDER BY cu.Name;
-    """;
-        var cycles = await connection.QueryAsync<GetCyclesResponse>(sql);
+            SELECT
+                c.Id,
+                c.CustomerId,
+                cu.Name AS CustomerName,
+                c.Brand,
+                c.Model,
+                c.BicycleType,
+                c.SerialNumber,
+                c.Colour,
+                c.PurchaseDate,
+                c.Notes,
+                c.QrToken,
+                c.IsActive,
+                c.CreatedAt,
+                c.UpdatedAt
+            FROM Cycles c
+            INNER JOIN CustomerProfiles cu ON cu.Id = c.CustomerId
+            WHERE c.DeletedAt IS NULL
+              AND cu.DeletedAt IS NULL
+              AND (@CustomerId IS NULL OR c.CustomerId = @CustomerId)
+              AND (@IsActive IS NULL OR c.IsActive = @IsActive)
+              AND (
+                  @Search IS NULL
+                  OR COALESCE(c.Brand, '') ILIKE @Search
+                  OR c.Model ILIKE @Search
+                  OR COALESCE(c.SerialNumber, '') ILIKE @Search
+                  OR cu.Name ILIKE @Search
+              )
+            ORDER BY cu.Name ASC, c.Brand ASC NULLS LAST, c.Model ASC, c.Id ASC;
+            """;
 
-Response = cycles.ToList();
+        var cycles = (await connection.QueryAsync<GetCyclesResponse>(
+            new CommandDefinition(
+                sql,
+                new { req.CustomerId, req.IsActive, Search = searchPattern },
+                cancellationToken: ct)))
+            .ToList();
 
-        await Send.OkAsync(Response, ct);
+        await Send.OkAsync(cycles, ct);
     }
 }
-
-

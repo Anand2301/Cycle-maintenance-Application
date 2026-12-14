@@ -1,10 +1,32 @@
 using System.Data;
+using Dapper;
 using Npgsql;
 
 namespace Cycle_App.Data;
 
 public class DbConnectionFactory : IDbConnectionFactory
 {
+    static DbConnectionFactory()
+    {
+        SqlMapper.AddTypeHandler(new DateOnlyTypeHandler());
+    }
+
+    private sealed class DateOnlyTypeHandler : SqlMapper.TypeHandler<DateOnly>
+    {
+        public override void SetValue(IDbDataParameter parameter, DateOnly value)
+        {
+            parameter.DbType = DbType.Date;
+            parameter.Value = value.ToDateTime(TimeOnly.MinValue);
+        }
+
+        public override DateOnly Parse(object value) => value switch
+        {
+            DateOnly d => d,
+            DateTime dt => DateOnly.FromDateTime(dt),
+            _ => DateOnly.FromDateTime(Convert.ToDateTime(value))
+        };
+    }
+
     private const string LegacyDatabaseName = "neondb";
     private const string ApprovedDevDatabaseName = "cycle_maintenance_dev";
     private const string ApprovedTestDatabaseName = "cycle_maintenance_test";

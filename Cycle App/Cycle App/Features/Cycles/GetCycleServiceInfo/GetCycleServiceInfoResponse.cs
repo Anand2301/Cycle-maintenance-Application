@@ -3,6 +3,7 @@
 public class GetCycleServiceInfoResponse
 {
     public Guid CycleId { get; set; }
+    public string? Brand { get; set; }
     public string? Model { get; set; }
     public string? SerialNumber { get; set; }
 

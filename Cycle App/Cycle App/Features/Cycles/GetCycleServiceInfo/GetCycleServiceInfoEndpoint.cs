@@ -30,12 +30,13 @@ public class GetCycleServiceInfoEndpoint
         Request req,
         CancellationToken ct)
     {
-        using var connection = _dbConnectionFactory.CreateConnection();
+        await using var connection = await _dbConnectionFactory.CreateOpenConnectionAsync(ct);
 
         // 1. Get cycle and customer information.
         const string cycleSql = """
             SELECT
                 cy.Id,
+                cy.Brand,
                 cy.Model,
                 cy.SerialNumber,
                 c.Id AS CustomerId,
@@ -43,9 +44,11 @@ public class GetCycleServiceInfoEndpoint
                 c.PhoneNumber AS CustomerPhoneNumber,
                 c.Email AS CustomerEmail
             FROM Cycles cy
-            INNER JOIN Customers c
+            INNER JOIN CustomerProfiles c
                 ON cy.CustomerId = c.Id
-            WHERE cy.Id = @CycleId;
+            WHERE cy.Id = @CycleId
+              AND cy.DeletedAt IS NULL
+              AND c.DeletedAt IS NULL;
             """;
 
         var cycle = await connection.QuerySingleOrDefaultAsync<CycleInfo>(
@@ -72,6 +75,7 @@ public class GetCycleServiceInfoEndpoint
         var response = new GetCycleServiceInfoResponse
         {
             CycleId = cycle.Id,
+            Brand = cycle.Brand,
             Model = cycle.Model,
             SerialNumber = cycle.SerialNumber,
 
@@ -111,12 +115,8 @@ public class GetCycleServiceInfoEndpoint
             INNER JOIN Priorities p
                 ON t.PriorityId = p.Id
             WHERE t.CycleId = @CycleId
-            AND t.StatusId IN
-            (
-                '056cddda-c5fe-423d-82ef-8283b00ecaea', -- New
-                'b873703b-0c37-4f01-9016-d254b826836b', -- Assigned
-                '5e865e00-dd28-4d64-b535-981fe310e0cf'  -- In Progress
-            )
+              AND t.DeletedAt IS NULL
+              AND s.Name IN ('New', 'Assigned', 'In Progress', 'On Hold', 'Quality Check', 'Ready for Collection')
             ORDER BY t.CreatedAt DESC
             LIMIT 1;
             """;
@@ -155,6 +155,7 @@ public class GetCycleServiceInfoEndpoint
                 INNER JOIN Priorities p
                     ON t.PriorityId = p.Id
                 WHERE t.CycleId = @CycleId
+                  AND t.DeletedAt IS NULL
                 ORDER BY t.CreatedAt DESC
                 OFFSET 1;
                 """;
@@ -180,6 +181,7 @@ public class GetCycleServiceInfoEndpoint
     private class CycleInfo
     {
         public Guid Id { get; set; }
+        public string? Brand { get; set; }
         public string? Model { get; set; }
         public string? SerialNumber { get; set; }
 

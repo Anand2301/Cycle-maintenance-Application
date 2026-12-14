@@ -1,4 +1,5 @@
 ﻿using Cycle_App.Features.Customers.CreateCustomer;
+using CycleMaintenance.Features.Customers;
 using FastEndpoints;
 using FluentValidation;
 
@@ -22,6 +23,7 @@ public class CreateCustomerValidator : Validator<CreateCustomerRequest>
 
         RuleFor(x => x.Email)
             .EmailAddress()
+            .MaximumLength(255)
             .When(x => !string.IsNullOrWhiteSpace(x.Email))
             .WithMessage("Please provide a valid email address.");
 
@@ -29,5 +31,15 @@ public class CreateCustomerValidator : Validator<CreateCustomerRequest>
             .MaximumLength(1000)
             .When(x => !string.IsNullOrWhiteSpace(x.Address))
             .WithMessage("Address cannot exceed 1000 characters.");
+
+        RuleFor(x => x.PreferredContactChannel)
+            .Must(ch => CustomerValidationRules.AllowedContactChannels.Contains(ch!))
+            .When(x => !string.IsNullOrWhiteSpace(x.PreferredContactChannel))
+            .WithMessage("Preferred contact channel must be WhatsApp, SMS, Email, or Phone.");
+
+        RuleFor(x => x.Notes)
+            .MaximumLength(2000)
+            .When(x => !string.IsNullOrWhiteSpace(x.Notes))
+            .WithMessage("Notes cannot exceed 2000 characters.");
     }
 }

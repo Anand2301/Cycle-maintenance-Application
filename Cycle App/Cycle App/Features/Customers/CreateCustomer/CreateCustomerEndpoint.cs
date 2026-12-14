@@ -26,22 +26,30 @@ public class CreateCustomerEndpoint
         CreateCustomerRequest req,
         CancellationToken ct)
     {
-        using var connection = _dbConnectionFactory.CreateConnection();
+        await using var connection = await _dbConnectionFactory.CreateOpenConnectionAsync(ct);
+
+        var channel = string.IsNullOrWhiteSpace(req.PreferredContactChannel)
+            ? "WhatsApp"
+            : req.PreferredContactChannel.Trim();
 
         const string sql = """
-            INSERT INTO Customers
+            INSERT INTO CustomerProfiles
             (
                 Name,
                 PhoneNumber,
                 Email,
-                Address
+                Address,
+                PreferredContactChannel,
+                Notes
             )
             VALUES
             (
                 @Name,
                 @PhoneNumber,
                 @Email,
-                @Address
+                @Address,
+                @PreferredContactChannel,
+                @Notes
             )
             RETURNING
                 Id,
@@ -49,12 +57,25 @@ public class CreateCustomerEndpoint
                 PhoneNumber,
                 Email,
                 Address,
+                PreferredContactChannel,
+                Notes,
+                IsActive,
                 CreatedAt;
             """;
 
         var customer = await connection.QuerySingleAsync<CreateCustomerResponse>(
-            sql,
-            req);
+            new CommandDefinition(
+                sql,
+                new
+                {
+                    Name = req.Name.Trim(),
+                    PhoneNumber = req.PhoneNumber.Trim(),
+                    Email = string.IsNullOrWhiteSpace(req.Email) ? null : req.Email.Trim(),
+                    Address = string.IsNullOrWhiteSpace(req.Address) ? null : req.Address.Trim(),
+                    PreferredContactChannel = channel,
+                    Notes = string.IsNullOrWhiteSpace(req.Notes) ? null : req.Notes.Trim()
+                },
+                cancellationToken: ct));
 
         await Send.OkAsync(customer, ct);
     }
