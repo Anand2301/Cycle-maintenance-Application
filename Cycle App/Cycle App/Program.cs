@@ -35,6 +35,8 @@ builder.Services.AddScoped<IEmailService, EmailService>();
 // Frontend & Email Settings
 builder.Services.Configure<FrontendSettings>(
     builder.Configuration.GetSection("Frontend"));
+builder.Services.Configure<ActivationPolicySettings>(
+    builder.Configuration.GetSection("ActivationPolicy"));
 builder.Services.Configure<EmailSettings>(
     builder.Configuration.GetSection("Email"));
 
@@ -60,6 +62,22 @@ builder.Services.AddRateLimiter(options =>
     };
 
     options.AddPolicy("PasswordResetPolicy", httpContext =>
+    {
+        var remoteIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var partitionKey = $"{httpContext.Request.Path}:{remoteIp}";
+
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey,
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(15),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+    });
+
+    options.AddPolicy("ActivationResendPolicy", httpContext =>
     {
         var remoteIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         var partitionKey = $"{httpContext.Request.Path}:{remoteIp}";

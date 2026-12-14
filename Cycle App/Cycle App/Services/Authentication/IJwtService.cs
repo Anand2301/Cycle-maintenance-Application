@@ -6,5 +6,6 @@ public interface IJwtService
         Guid userId,
         string? email,
         string firstName,
-        IEnumerable<string> roles);
+        IEnumerable<string> roles,
+        int tokenVersion = 1);
 }

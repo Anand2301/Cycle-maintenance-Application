@@ -12,4 +12,10 @@ public class FrontendSettings
     /// Must be explicitly configured before pending-activation accounts can be created.
     /// </summary>
     public string ActivationPath { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Optional explicit full activation base URL (for example, "https://app.example.com/activate").
+    /// If unset, BaseUrl + ActivationPath is used.
+    /// </summary>
+    public string ActivationBaseUrl { get; set; } = string.Empty;
 }

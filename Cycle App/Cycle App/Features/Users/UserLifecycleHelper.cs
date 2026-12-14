@@ -359,6 +359,7 @@ internal static class UserLifecycleHelper
             SET
                 IsActive = FALSE,
                 DeletedAt = NOW(),
+                TokenVersion = TokenVersion + 1,
                 UpdatedAt = NOW()
             WHERE Id = @UserId
               AND DeletedAt IS NULL;

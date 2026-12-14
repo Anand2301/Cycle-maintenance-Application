@@ -178,6 +178,7 @@ public class ResetPasswordEndpoint
                     UPDATE Users
                     SET
                         PasswordHash = @PasswordHash,
+                        TokenVersion = TokenVersion + 1,
                         UpdatedAt = @NowUtc
                     WHERE Id = @UserId
                       AND IsActive = TRUE

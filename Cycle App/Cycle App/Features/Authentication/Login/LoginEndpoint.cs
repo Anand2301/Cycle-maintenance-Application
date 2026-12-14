@@ -37,32 +37,36 @@ public class LoginEndpoint
         LoginRequest req,
         CancellationToken ct)
     {
-        using var connection = _dbConnectionFactory.CreateConnection();
+        await using var connection = await _dbConnectionFactory.CreateOpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
 
-        // 1. Find user by email or phone number.
-const string sql = """
-    SELECT
-        Id,
-        FirstName,
-        LastName,
-        Email,
-        PhoneNumber,
-        PasswordHash,
-        IsActive
-    FROM Users
-    WHERE DeletedAt IS NULL
-      AND (
-          LOWER(TRIM(Email)) = LOWER(TRIM(@Login))
-          OR PhoneNumber = @Login
-      );
-    """;
+        // 1. Find user by email or phone number with FOR SHARE so concurrent password resets or role updates
+        //    cannot commit between credential verification and TokenVersion/role retrieval.
+        const string sql = """
+            SELECT
+                Id,
+                FirstName,
+                LastName,
+                Email,
+                PhoneNumber,
+                PasswordHash,
+                IsActive,
+                TokenVersion
+            FROM Users
+            WHERE DeletedAt IS NULL
+              AND (
+                  LOWER(TRIM(Email)) = LOWER(TRIM(@Login))
+                  OR PhoneNumber = @Login
+              )
+            FOR SHARE;
+            """;
 
-var user = await connection.QuerySingleOrDefaultAsync<UserLoginRecord>(
-    sql,
-    new
-    {
-        req.Login
-    });
+        var user = await connection.QuerySingleOrDefaultAsync<UserLoginRecord>(
+            new CommandDefinition(
+                sql,
+                new { req.Login },
+                transaction: transaction,
+                cancellationToken: ct));
 
         // 2. Don't reveal whether the email exists.
         if (user is null)
@@ -115,11 +119,11 @@ var user = await connection.QuerySingleOrDefaultAsync<UserLoginRecord>(
 
         var roles = (
             await connection.QueryAsync<RoleResponse>(
-                roleSql,
-                new
-                {
-                    UserId = user.Id
-                })
+                new CommandDefinition(
+                    roleSql,
+                    new { UserId = user.Id },
+                    transaction: transaction,
+                    cancellationToken: ct))
         ).ToList();
 
         const string groupSql = """
@@ -136,12 +140,14 @@ var user = await connection.QuerySingleOrDefaultAsync<UserLoginRecord>(
 
         var groups = (
             await connection.QueryAsync<RoleResponse>(
-                groupSql,
-                new
-                {
-                    UserId = user.Id
-                })
+                new CommandDefinition(
+                    groupSql,
+                    new { UserId = user.Id },
+                    transaction: transaction,
+                    cancellationToken: ct))
         ).ToList();
+
+        await transaction.CommitAsync(ct);
 
         // 6. Calculate the token expiration time.
         var expiresAt = DateTime.UtcNow.AddMinutes(_jwtSettings.ExpirationMinutes);
@@ -153,7 +159,8 @@ var user = await connection.QuerySingleOrDefaultAsync<UserLoginRecord>(
             user.Id,
             user.Email,
             user.FirstName,
-            roles.Select(r => r.Name));
+            roles.Select(r => r.Name),
+            user.TokenVersion);
 
         // 8. Return the access token and user information.
         await Send.OkAsync(
@@ -185,5 +192,7 @@ var user = await connection.QuerySingleOrDefaultAsync<UserLoginRecord>(
         public string? PasswordHash { get; set; }
 
         public bool IsActive { get; set; }
+
+        public int TokenVersion { get; set; }
     }
 }

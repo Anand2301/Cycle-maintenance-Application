@@ -212,6 +212,11 @@ public class UpdateUserEndpoint
                 return;
             }
 
+            var rolesChanged = resolvedRoles is not null &&
+                !new HashSet<string>(currentRoleNames, StringComparer.OrdinalIgnoreCase)
+                    .SetEquals(newRoleNames);
+            var incrementTokenVersion = !req.IsActive || rolesChanged;
+
             const string updateUserSql = """
                 UPDATE Users
                 SET
@@ -221,6 +226,7 @@ public class UpdateUserEndpoint
                     PhoneNumber = @PhoneNumber,
                     IsActive = @IsActive,
                     DeletedAt = CASE WHEN @IsActive THEN NULL ELSE NOW() END,
+                    TokenVersion = TokenVersion + CASE WHEN @IncrementTokenVersion THEN 1 ELSE 0 END,
                     UpdatedAt = NOW()
                 WHERE Id = @Id
                   AND DeletedAt IS NULL
@@ -244,7 +250,8 @@ public class UpdateUserEndpoint
                         req.LastName,
                         req.Email,
                         req.PhoneNumber,
-                        req.IsActive
+                        req.IsActive,
+                        IncrementTokenVersion = incrementTokenVersion
                     },
                     transaction: transaction,
                     cancellationToken: ct));

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using Cycle_App.Data;
@@ -47,7 +48,7 @@ public sealed class TokenUserValidationService : ITokenUserValidationService
             await using var connection = await _dbConnectionFactory.CreateOpenConnectionAsync(ct);
 
             const string userSql = """
-                SELECT IsActive, DeletedAt
+                SELECT IsActive, DeletedAt, TokenVersion
                 FROM Users
                 WHERE Id = @UserId;
                 """;
@@ -60,6 +61,16 @@ public sealed class TokenUserValidationService : ITokenUserValidationService
                 return new TokenValidationCheckResult(
                     TokenValidationOutcome.Unauthorized,
                     "User account is inactive, deleted, or missing.");
+            }
+
+            var verClaim = principal.FindFirst("ver")?.Value;
+            if (!int.TryParse(verClaim, NumberStyles.None, CultureInfo.InvariantCulture, out var tokenVersion) ||
+                tokenVersion < 1 ||
+                tokenVersion != userState.TokenVersion)
+            {
+                return new TokenValidationCheckResult(
+                    TokenValidationOutcome.Unauthorized,
+                    "Token version is missing, malformed, or no longer valid.");
             }
 
             const string rolesSql = """
@@ -114,5 +125,6 @@ public sealed class TokenUserValidationService : ITokenUserValidationService
     {
         public bool IsActive { get; set; }
         public DateTime? DeletedAt { get; set; }
+        public int TokenVersion { get; set; }
     }
 }

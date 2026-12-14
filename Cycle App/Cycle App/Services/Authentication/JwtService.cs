@@ -1,4 +1,5 @@
 
+using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
@@ -27,12 +28,14 @@ public class JwtService : IJwtService
         Guid userId,
         string? email,
         string firstName,
-        IEnumerable<string> roles)
+        IEnumerable<string> roles,
+        int tokenVersion = 1)
     {
         var claims = new List<Claim>
         {
             new(JwtRegisteredClaimNames.Sub, userId.ToString()),
-            new(ClaimTypes.Name, firstName)
+            new(ClaimTypes.Name, firstName),
+            new("ver", tokenVersion.ToString(CultureInfo.InvariantCulture))
         };
 
         if (!string.IsNullOrWhiteSpace(email))
