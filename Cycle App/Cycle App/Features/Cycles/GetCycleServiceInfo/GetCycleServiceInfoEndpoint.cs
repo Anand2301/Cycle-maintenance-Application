@@ -136,28 +136,24 @@ public class GetCycleServiceInfoEndpoint
             return;
         }
 
-        // 6. Admin gets the complete service history.
+        // 6. Admin gets the immutable completed service history from ServiceHistory.
         if (_currentUser.IsAdmin)
         {
             const string historySql = """
                 SELECT
-                    t.Id AS TicketId,
-                    t.StatusId,
+                    sh.TicketId,
+                    sh.StatusId,
                     s.Name AS Status,
-                    t.PriorityId,
-                    p.Name AS Priority,
-                    t.Description,
-                    t.CreatedAt,
-                    t.UpdatedAt
-                FROM Tickets t
+                    '00000000-0000-0000-0000-000000000000'::uuid AS PriorityId,
+                    NULL::varchar(100) AS Priority,
+                    sh.ServiceDescription AS Description,
+                    sh.ServiceDate AS CreatedAt,
+                    sh.CreatedAt AS UpdatedAt
+                FROM ServiceHistory sh
                 INNER JOIN Statuses s
-                    ON t.StatusId = s.Id
-                INNER JOIN Priorities p
-                    ON t.PriorityId = p.Id
-                WHERE t.CycleId = @CycleId
-                  AND t.DeletedAt IS NULL
-                ORDER BY t.CreatedAt DESC
-                OFFSET 1;
+                    ON sh.StatusId = s.Id
+                WHERE sh.CycleId = @CycleId
+                ORDER BY sh.ServiceDate DESC, sh.CreatedAt DESC;
                 """;
 
             response.PreviousServices = (
