@@ -83,7 +83,7 @@ public class GetAssignedTicketsEndpoint
         await Send.OkAsync(tickets.ToList(), ct);
     }
 
-    public class Response
+    public new class Response
     {
         public Guid Id { get; set; }
         public Guid ServiceCenterId { get; set; }

@@ -39,7 +39,7 @@ public class GetRolesEndpoint
         await Send.OkAsync(roles.ToList(), ct);
     }
 
-    public class Response
+    public new class Response
     {
         public Guid Id { get; set; }
         public string Name { get; set; } = string.Empty;

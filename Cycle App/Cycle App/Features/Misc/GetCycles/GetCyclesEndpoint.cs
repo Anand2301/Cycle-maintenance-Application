@@ -46,7 +46,7 @@ public class GetCyclesEndpoint
         await Send.OkAsync(cycles.ToList(), ct);
     }
 
-    public class Response
+    public new class Response
     {
         public Guid Id { get; set; }
         public string? Model { get; set; }

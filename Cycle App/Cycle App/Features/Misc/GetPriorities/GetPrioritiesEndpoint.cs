@@ -43,7 +43,7 @@ public class GetPrioritiesEndpoint
             ct);
     }
 
-    public class Response
+    public new class Response
     {
         public Guid Id { get; set; }
 

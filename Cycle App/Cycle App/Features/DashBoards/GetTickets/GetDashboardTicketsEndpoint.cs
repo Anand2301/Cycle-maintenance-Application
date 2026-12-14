@@ -110,7 +110,7 @@ public class GetDashboardTicketsEndpoint
             ct);
     }
 
-    public class Response
+    public new class Response
     {
         public Guid Id { get; set; }
 

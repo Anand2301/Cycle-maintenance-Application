@@ -39,7 +39,7 @@ public class GetGroupsEndpoint
         await Send.OkAsync(groups.ToList(), ct);
     }
 
-    public class Response
+    public new class Response
     {
         public Guid Id { get; set; }
         public string Name { get; set; } = string.Empty;

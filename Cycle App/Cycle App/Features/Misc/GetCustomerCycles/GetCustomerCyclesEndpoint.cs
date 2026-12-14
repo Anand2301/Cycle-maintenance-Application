@@ -62,7 +62,7 @@ public class GetCustomerCyclesEndpoint
         public Guid CustomerId { get; set; }
     }
 
-    public class Response
+    public new class Response
     {
         public Guid Id { get; set; }
         public string? Brand { get; set; }

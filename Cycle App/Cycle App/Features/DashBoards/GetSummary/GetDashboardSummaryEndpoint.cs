@@ -195,7 +195,7 @@ public class GetDashboardSummaryEndpoint
         public int CompletedTickets { get; set; }
     }
 
-    public class Response
+    public new class Response
     {
         public string Role { get; set; } = string.Empty;
 
