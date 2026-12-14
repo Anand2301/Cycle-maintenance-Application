@@ -137,6 +137,9 @@ public static class DatabaseExceptionMapper
                     "One or more input values have an invalid format.",
                     null);
 
+            case PostgresErrorCodes.RaiseException:
+                return MapCanonicalTriggerException(pgEx.MessageText);
+
             default:
                 return (
                     StatusCodes.Status500InternalServerError,
@@ -144,5 +147,102 @@ public static class DatabaseExceptionMapper
                     "A database error occurred while processing your request. Please try again later.",
                     null);
         }
+    }
+
+    private static (int StatusCode, string Code, string Message, List<ApiErrorDetail>? Details) MapCanonicalTriggerException(
+        string? messageText)
+    {
+        var msg = (messageText ?? string.Empty).Trim();
+
+        if (msg.Contains("is permanently locked after completion", StringComparison.OrdinalIgnoreCase) ||
+            msg.Contains("Completed ticket", StringComparison.OrdinalIgnoreCase) && msg.Contains("cannot be reopened or modified", StringComparison.OrdinalIgnoreCase))
+        {
+            return (
+                StatusCodes.Status409Conflict,
+                ErrorCodes.TicketLocked,
+                "This ticket is permanently locked after completion and cannot be modified or reopened.",
+                null);
+        }
+
+        if (msg.Contains("cannot be physically deleted", StringComparison.OrdinalIgnoreCase) ||
+            msg.Contains("permanently immutable and cannot be updated or deleted", StringComparison.OrdinalIgnoreCase))
+        {
+            return (
+                StatusCodes.Status409Conflict,
+                ErrorCodes.HardDeleteProhibited,
+                "This record cannot be permanently deleted or modified.",
+                null);
+        }
+
+        if (msg.Contains("must conform to international E.164 format", StringComparison.OrdinalIgnoreCase))
+        {
+            return (
+                StatusCodes.Status400BadRequest,
+                ErrorCodes.InvalidPhoneFormat,
+                "Phone number must conform to international E.164 format.",
+                [
+                    new ApiErrorDetail
+                    {
+                        Field = "phoneNumber",
+                        Code = ErrorCodes.InvalidPhoneFormat,
+                        Message = "Phone number must conform to international E.164 format."
+                    }
+                ]);
+        }
+
+        if (msg.Contains("is not an active staff member", StringComparison.OrdinalIgnoreCase))
+        {
+            return (
+                StatusCodes.Status400BadRequest,
+                ErrorCodes.InvalidTechnicianAssignment,
+                "The selected assignee is not an active staff member.",
+                null);
+        }
+
+        if (msg.Contains("is not authorized to work at the ticket's service centre", StringComparison.OrdinalIgnoreCase))
+        {
+            return (
+                StatusCodes.Status403Forbidden,
+                ErrorCodes.CrossServiceCenterAssignment,
+                "The selected assignee is not authorized for this ticket's service centre.",
+                null);
+        }
+
+        if (msg.Contains("Only active users with the Admin role can cancel", StringComparison.OrdinalIgnoreCase) ||
+            msg.Contains("authenticated administrator actor is required to cancel", StringComparison.OrdinalIgnoreCase))
+        {
+            return (
+                StatusCodes.Status403Forbidden,
+                ErrorCodes.UnauthorizedCancellation,
+                "Only an active administrator can cancel this ticket.",
+                null);
+        }
+
+        if (msg.Contains("cancelled appointment cannot be reopened", StringComparison.OrdinalIgnoreCase) ||
+            msg.Contains("cannot be locked unless its status is Completed", StringComparison.OrdinalIgnoreCase) ||
+            msg.Contains("must be permanently locked", StringComparison.OrdinalIgnoreCase))
+        {
+            return (
+                StatusCodes.Status409Conflict,
+                ErrorCodes.InvalidStatusTransition,
+                "The requested ticket status transition is not permitted.",
+                null);
+        }
+
+        if (msg.Contains("FinalAmount must be a finite non-negative numeric value", StringComparison.OrdinalIgnoreCase))
+        {
+            return (
+                StatusCodes.Status400BadRequest,
+                ErrorCodes.InvalidFinalAmount,
+                "Final amount must be a valid non-negative number.",
+                null);
+        }
+
+        // Unrecognized P0001 errors remain safe 500 Internal Server Errors
+        return (
+            StatusCodes.Status500InternalServerError,
+            ErrorCodes.DatabaseError,
+            "A database error occurred while processing your request. Please try again later.",
+            null);
     }
 }

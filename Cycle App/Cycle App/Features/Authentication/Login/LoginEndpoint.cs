@@ -50,9 +50,11 @@ const string sql = """
         PasswordHash,
         IsActive
     FROM Users
-    WHERE
-        LOWER(TRIM(Email)) = LOWER(TRIM(@Login))
-        OR PhoneNumber = @Login;
+    WHERE DeletedAt IS NULL
+      AND (
+          LOWER(TRIM(Email)) = LOWER(TRIM(@Login))
+          OR PhoneNumber = @Login
+      );
     """;
 
 var user = await connection.QuerySingleOrDefaultAsync<UserLoginRecord>(

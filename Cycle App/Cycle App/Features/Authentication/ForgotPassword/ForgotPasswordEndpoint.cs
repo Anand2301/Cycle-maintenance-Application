@@ -76,6 +76,7 @@ public class ForgotPasswordEndpoint
                     IsActive
                 FROM Users
                 WHERE Email IS NOT NULL
+                  AND DeletedAt IS NULL
                   AND LOWER(TRIM(Email)) = LOWER(TRIM(@Email))
                 ORDER BY IsActive DESC, CreatedAt DESC
                 LIMIT 1;
