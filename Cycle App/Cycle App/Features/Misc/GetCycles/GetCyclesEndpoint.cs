@@ -22,7 +22,7 @@ public class GetCyclesEndpoint
 
     public override async Task HandleAsync(CancellationToken ct)
     {
-        using var connection = _dbConnectionFactory.CreateConnection();
+        await using var connection = await _dbConnectionFactory.CreateOpenConnectionAsync(ct);
 
         const string sql = """
             SELECT
@@ -31,13 +31,17 @@ public class GetCyclesEndpoint
                 cy.SerialNumber,
                 c.Name AS CustomerName
             FROM Cycles cy
-            INNER JOIN Customers c
+            INNER JOIN CustomerProfiles c
                 ON cy.CustomerId = c.Id
             WHERE cy.IsActive = TRUE
-            ORDER BY cy.SerialNumber;
+              AND cy.DeletedAt IS NULL
+              AND c.IsActive = TRUE
+              AND c.DeletedAt IS NULL
+            ORDER BY cy.SerialNumber NULLS LAST, cy.Model;
             """;
 
-        var cycles = await connection.QueryAsync<Response>(sql);
+        var cycles = await connection.QueryAsync<Response>(
+            new CommandDefinition(sql, cancellationToken: ct));
 
         await Send.OkAsync(cycles.ToList(), ct);
     }

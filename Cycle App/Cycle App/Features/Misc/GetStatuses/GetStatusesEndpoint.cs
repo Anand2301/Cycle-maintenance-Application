@@ -24,17 +24,19 @@ public class GetStatusesEndpoint
     public override async Task HandleAsync(
         CancellationToken ct)
     {
-        using var connection = _dbConnectionFactory.CreateConnection();
+        await using var connection = await _dbConnectionFactory.CreateOpenConnectionAsync(ct);
 
         const string sql = """
             SELECT
                 Id,
                 Name
             FROM Statuses
+            WHERE IsActive = TRUE
             ORDER BY Name;
             """;
 
-        var statuses = await connection.QueryAsync<Response>(sql);
+        var statuses = await connection.QueryAsync<Response>(
+            new CommandDefinition(sql, cancellationToken: ct));
 
         await Send.OkAsync(
             statuses.ToList(),

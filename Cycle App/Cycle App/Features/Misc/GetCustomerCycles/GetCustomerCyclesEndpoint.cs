@@ -26,27 +26,33 @@ public class GetCustomerCyclesEndpoint
         Request req,
         CancellationToken ct)
     {
-        using var connection = _dbConnectionFactory.CreateConnection();
+        await using var connection = await _dbConnectionFactory.CreateOpenConnectionAsync(ct);
 
         const string sql = """
             SELECT
-                Id,
-                Brand,
-                Model,
-                SerialNumber
-            FROM Cycles
-            WHERE CustomerId = @CustomerId
-              AND IsActive = TRUE
-              AND DeletedAt IS NULL
-            ORDER BY Brand NULLS LAST, Model, SerialNumber NULLS LAST;
+                cy.Id,
+                cy.Brand,
+                cy.Model,
+                cy.SerialNumber
+            FROM Cycles cy
+            INNER JOIN CustomerProfiles c
+                ON cy.CustomerId = c.Id
+            WHERE cy.CustomerId = @CustomerId
+              AND cy.IsActive = TRUE
+              AND cy.DeletedAt IS NULL
+              AND c.IsActive = TRUE
+              AND c.DeletedAt IS NULL
+            ORDER BY cy.Brand NULLS LAST, cy.Model, cy.SerialNumber NULLS LAST;
             """;
 
         var cycles = await connection.QueryAsync<Response>(
-            sql,
-            new
-            {
-                req.CustomerId
-            });
+            new CommandDefinition(
+                sql,
+                new
+                {
+                    req.CustomerId
+                },
+                cancellationToken: ct));
 
         await Send.OkAsync(cycles.ToList(), ct);
     }

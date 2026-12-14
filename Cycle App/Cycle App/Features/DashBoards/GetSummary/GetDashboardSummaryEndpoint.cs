@@ -28,7 +28,7 @@ public class GetDashboardSummaryEndpoint
 
     public override async Task HandleAsync(CancellationToken ct)
     {
-        using var connection = _dbConnectionFactory.CreateConnection();
+        await using var connection = await _dbConnectionFactory.CreateOpenConnectionAsync(ct);
 
         // Admin dashboard
         if (_currentUser.IsAdmin)
@@ -59,28 +59,35 @@ public class GetDashboardSummaryEndpoint
 
                 FROM Tickets t
                 INNER JOIN Statuses s
-                    ON t.StatusId = s.Id;
+                    ON t.StatusId = s.Id
+                WHERE t.DeletedAt IS NULL;
                 """;
 
             var ticketSummary =
-                await connection.QuerySingleAsync<AdminTicketSummary>(sql);
+                await connection.QuerySingleAsync<AdminTicketSummary>(
+                    new CommandDefinition(sql, cancellationToken: ct));
 
             const string customerSql = """
                 SELECT COUNT(*)
-                FROM Customers;
+                FROM CustomerProfiles
+                WHERE IsActive = TRUE
+                  AND DeletedAt IS NULL;
                 """;
 
             const string cycleSql = """
                 SELECT COUNT(*)
                 FROM Cycles
-                WHERE IsActive = TRUE;
+                WHERE IsActive = TRUE
+                  AND DeletedAt IS NULL;
                 """;
 
             var totalCustomers =
-                await connection.ExecuteScalarAsync<int>(customerSql);
+                await connection.ExecuteScalarAsync<int>(
+                    new CommandDefinition(customerSql, cancellationToken: ct));
 
             var totalCycles =
-                await connection.ExecuteScalarAsync<int>(cycleSql);
+                await connection.ExecuteScalarAsync<int>(
+                    new CommandDefinition(cycleSql, cancellationToken: ct));
 
             await Send.OkAsync(
                 new Response
@@ -114,7 +121,10 @@ public class GetDashboardSummaryEndpoint
                         (
                             'New',
                             'Assigned',
-                            'In Progress'
+                            'In Progress',
+                            'On Hold',
+                            'Quality Check',
+                            'Ready for Collection'
                         )
                     ) AS PendingTickets,
 
@@ -125,16 +135,19 @@ public class GetDashboardSummaryEndpoint
                 FROM Tickets t
                 INNER JOIN Statuses s
                     ON t.StatusId = s.Id
-                WHERE t.AssigneeId = @UserId;
+                WHERE t.AssigneeId = @UserId
+                  AND t.DeletedAt IS NULL;
                 """;
 
             var summary =
                 await connection.QuerySingleAsync<EmployeeTicketSummary>(
-                    sql,
-                    new
-                    {
-                        UserId = _currentUser.UserId
-                    });
+                    new CommandDefinition(
+                        sql,
+                        new
+                        {
+                            UserId = _currentUser.UserId
+                        },
+                        cancellationToken: ct));
 
             await Send.OkAsync(
                 new Response

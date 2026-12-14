@@ -28,10 +28,10 @@ public class GetDashboardTicketsEndpoint
 
     public override async Task HandleAsync(CancellationToken ct)
     {
-        using var connection = _dbConnectionFactory.CreateConnection();
+        await using var connection = await _dbConnectionFactory.CreateOpenConnectionAsync(ct);
 
-        // Admin → all recent tickets
-        // Employee → only tickets assigned to the logged-in user
+        // Admin -> all recent tickets
+        // Employee / Technician -> only tickets assigned to the logged-in user (PII masked)
 
         const string sql = """
             SELECT
@@ -41,24 +41,24 @@ public class GetDashboardTicketsEndpoint
                 c.Name AS CustomerName,
                 cy.Model AS CycleModel,
                 cy.SerialNumber,
-                t.CompanyName,
+                NULL::varchar(200) AS CompanyName,
                 t.StatusId,
                 s.Name AS Status,
                 t.PriorityId,
                 p.Name AS Priority,
                 t.AssigneeId,
-                CONCAT(
+                TRIM(CONCAT(
                     u.FirstName,
                     ' ',
                     COALESCE(u.LastName, '')
-                ) AS AssigneeName,
-                t.ContactPhone,
-                t.ContactEmail,
+                )) AS AssigneeName,
+                CASE WHEN @IsAdmin = TRUE THEN t.ContactPhone ELSE NULL END AS ContactPhone,
+                CASE WHEN @IsAdmin = TRUE THEN t.ContactEmail ELSE NULL END AS ContactEmail,
                 t.Description,
                 t.CreatedAt,
                 t.UpdatedAt
             FROM Tickets t
-            INNER JOIN Customers c
+            INNER JOIN CustomerProfiles c
                 ON t.CustomerId = c.Id
             INNER JOIN Cycles cy
                 ON t.CycleId = cy.Id
@@ -68,12 +68,14 @@ public class GetDashboardTicketsEndpoint
                 ON t.PriorityId = p.Id
             LEFT JOIN Users u
                 ON t.AssigneeId = u.Id
-            WHERE
+            WHERE t.DeletedAt IS NULL
+              AND (
                 @IsAdmin = TRUE
                 OR (
                     @IsEmployee = TRUE
                     AND t.AssigneeId = @UserId
                 )
+              )
             ORDER BY t.CreatedAt DESC
             LIMIT 10;
             """;
@@ -93,13 +95,15 @@ public class GetDashboardTicketsEndpoint
         }
 
         var tickets = await connection.QueryAsync<Response>(
-            sql,
-            new
-            {
-                IsAdmin = isAdmin,
-                IsEmployee = isEmployee,
-                UserId = _currentUser.UserId
-            });
+            new CommandDefinition(
+                sql,
+                new
+                {
+                    IsAdmin = isAdmin,
+                    IsEmployee = isEmployee,
+                    UserId = _currentUser.UserId
+                },
+                cancellationToken: ct));
 
         await Send.OkAsync(
             tickets.ToList(),
@@ -134,7 +138,7 @@ public class GetDashboardTicketsEndpoint
 
         public string? AssigneeName { get; set; }
 
-        public string ContactPhone { get; set; } = string.Empty;
+        public string? ContactPhone { get; set; }
 
         public string? ContactEmail { get; set; }
 

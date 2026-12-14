@@ -24,17 +24,19 @@ public class GetPrioritiesEndpoint
     public override async Task HandleAsync(
         CancellationToken ct)
     {
-        using var connection = _dbConnectionFactory.CreateConnection();
+        await using var connection = await _dbConnectionFactory.CreateOpenConnectionAsync(ct);
 
         const string sql = """
             SELECT
                 Id,
                 Name
             FROM Priorities
+            WHERE IsActive = TRUE
             ORDER BY Name;
             """;
 
-        var priorities = await connection.QueryAsync<Response>(sql);
+        var priorities = await connection.QueryAsync<Response>(
+            new CommandDefinition(sql, cancellationToken: ct));
 
         await Send.OkAsync(
             priorities.ToList(),
