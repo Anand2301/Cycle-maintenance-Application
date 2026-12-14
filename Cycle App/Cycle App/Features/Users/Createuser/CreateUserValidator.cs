@@ -1,4 +1,4 @@
-﻿using FastEndpoints;
+using FastEndpoints;
 using FluentValidation;
 
 namespace CycleMaintenance.Features.Users.CreateUser;
@@ -26,5 +26,9 @@ public class CreateUserValidator : Validator<CreateUserRequest>
             .NotEmpty()
             .MinimumLength(8)
             .MaximumLength(100);
+
+        RuleFor(x => x.RoleIds)
+            .NotEmpty()
+            .WithMessage("At least one role must be assigned.");
     }
 }

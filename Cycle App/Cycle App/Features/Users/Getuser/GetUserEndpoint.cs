@@ -1,8 +1,6 @@
-
 using Cycle_App.Data;
 using Dapper;
 using FastEndpoints;
-using Npgsql;
 
 namespace CycleMaintenance.Features.Users.GetUser;
 
@@ -25,144 +23,108 @@ public class GetUserEndpoint
 
     public override async Task HandleAsync(CancellationToken ct)
     {
-        using var connection = _dbConnectionFactory.CreateConnection();
+        await using var connection = await _dbConnectionFactory.CreateOpenConnectionAsync(ct);
 
-        if (connection is not NpgsqlConnection dbConnection)
-        {
-            throw new InvalidOperationException(
-                "Expected an Npgsql database connection.");
-        }
-
-        // 1. Open database connection
-        await dbConnection.OpenAsync(ct);
-
-        // 2. Get all users
         const string userSql = """
             SELECT
                 Id,
                 FirstName,
-                LastName,
-                Email,
+                COALESCE(LastName, '') AS LastName,
+                COALESCE(Email, '') AS Email,
                 PhoneNumber,
                 IsActive,
                 CreatedAt
             FROM Users
+            WHERE DeletedAt IS NULL
             ORDER BY CreatedAt DESC;
             """;
 
-        var users = (await dbConnection.QueryAsync<GetUserResponse>(
-            userSql
-        )).ToList();
+        var users = (await connection.QueryAsync<GetUserResponse>(
+            new CommandDefinition(userSql, cancellationToken: ct))).ToList();
 
-        // 3. Get all user roles
+        const string roleSql = """
+            SELECT
+                ur.UserId,
+                r.Id,
+                r.Name
+            FROM UserRoles ur
+            INNER JOIN Roles r ON ur.RoleId = r.Id
+            INNER JOIN Users u ON u.Id = ur.UserId
+            WHERE r.IsActive = TRUE
+              AND u.DeletedAt IS NULL
+            ORDER BY r.Name;
+            """;
 
-      const string roleSql = """
-    SELECT
-        ur.UserId,
-        r.Id,
-        r.Name
-    FROM UserRoles ur
-    INNER JOIN Roles r
-        ON ur.RoleId = r.Id
-    WHERE r.IsActive = TRUE
-    ORDER BY r.Name;
-    """;
+        var roleLookup = (await connection.QueryAsync<UserRoleMappingResponse>(
+            new CommandDefinition(roleSql, cancellationToken: ct)))
+            .GroupBy(x => x.UserId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.Select(x => new RoleResponse { Id = x.Id, Name = x.Name }).ToList());
 
-var roles = (
-    await dbConnection.QueryAsync<UserRoleMappingResponse>(roleSql)
-).ToList();
+        const string groupSql = """
+            SELECT
+                ug.UserId,
+                g.Id,
+                g.Name
+            FROM UserGroups ug
+            INNER JOIN Groups g ON ug.GroupId = g.Id
+            INNER JOIN Users u ON u.Id = ug.UserId
+            WHERE g.IsActive = TRUE
+              AND u.DeletedAt IS NULL
+            ORDER BY g.Name;
+            """;
 
-var roleLookup = roles
-    .GroupBy(x => x.UserId)
-    .ToDictionary(
-        g => g.Key,
-        g => g.Select(x => new RoleResponse
+        var groupLookup = (await connection.QueryAsync<UserGroupMappingResponse>(
+            new CommandDefinition(groupSql, cancellationToken: ct)))
+            .GroupBy(x => x.UserId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.Select(x => new GroupResponse { Id = x.Id, Name = x.Name }).ToList());
+
+        const string serviceCenterSql = """
+            SELECT
+                usc.UserId,
+                sc.Id,
+                sc.Code,
+                sc.Name,
+                usc.IsPrimary
+            FROM UserServiceCenters usc
+            INNER JOIN ServiceCenters sc ON usc.ServiceCenterId = sc.Id
+            INNER JOIN Users u ON u.Id = usc.UserId
+            WHERE sc.IsActive = TRUE
+              AND u.DeletedAt IS NULL
+            ORDER BY usc.IsPrimary DESC, sc.Code;
+            """;
+
+        var scLookup = (await connection.QueryAsync<UserServiceCenterMappingResponse>(
+            new CommandDefinition(serviceCenterSql, cancellationToken: ct)))
+            .GroupBy(x => x.UserId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.Select(x => new ServiceCenterResponse
+                {
+                    Id = x.Id,
+                    Code = x.Code,
+                    Name = x.Name,
+                    IsPrimary = x.IsPrimary
+                }).ToList());
+
+        foreach (var user in users)
         {
-            Id = x.Id,
-            Name = x.Name
-        }).ToList()
-    );
+            user.Roles = roleLookup.TryGetValue(user.Id, out var userRoles)
+                ? userRoles
+                : new List<RoleResponse>();
 
-foreach (var user in users)
-{
-    user.Roles = roleLookup.TryGetValue(user.Id, out var userRoles)
-        ? userRoles
-        : new List<RoleResponse>();
-}
-    // 4. Get all groups 
-const string groupSql = """
-    SELECT
-        ug.UserId,
-        g.Id,
-        g.Name
-    FROM UserGroups ug
-    INNER JOIN Groups g
-        ON ug.GroupId = g.Id
-    WHERE g.IsActive = TRUE
-    ORDER BY g.Name;
-    """;
+            user.Groups = groupLookup.TryGetValue(user.Id, out var userGroups)
+                ? userGroups
+                : new List<GroupResponse>();
 
-var groups = (
-    await dbConnection.QueryAsync<UserGroupMappingResponse>(groupSql)
-).ToList();
+            user.ServiceCenters = scLookup.TryGetValue(user.Id, out var userCenters)
+                ? userCenters
+                : new List<ServiceCenterResponse>();
+        }
 
-var groupLookup = groups
-    .GroupBy(x => x.UserId)
-    .ToDictionary(
-        g => g.Key,
-        g => g.Select(x => new GroupResponse
-        {
-            Id = x.Id,
-            Name = x.Name
-        }).ToList()
-    );
-
-foreach (var user in users)
-{
-    user.Groups = groupLookup.TryGetValue(user.Id, out var userGroups)
-        ? userGroups
-        : new List<GroupResponse>();
-}
-
-// const string groupSql = """
-//     SELECT UserId, GroupId
-//     FROM UserGroups;
-//     """;
-
-// var groups = (await dbConnection.QueryAsync<(Guid UserId, Guid GroupId)>(groupSql))
-//     .ToList();
-
-// // Group roles by UserId
-// var roleLookup = roles
-//     .GroupBy(r => r.UserId)
-//     .ToDictionary(
-//         g => g.Key,
-//         g => g.Select(r => r.RoleId).ToList()
-//     );
-
-// // Group groups by UserId
-// var groupLookup = groups
-//     .GroupBy(g => g.UserId)
-//     .ToDictionary(
-//         g => g.Key,
-//         g => g.Select(g => g.GroupId).ToList()
-//     );
-
-// // Attach roles and groups to users
-// foreach (var user in users)
-// {
-//     user.RoleIds = roleLookup.TryGetValue(user.Id, out var roleIds)
-//         ? roleIds
-//         : new List<Guid>();
-
-//     user.GroupIds = groupLookup.TryGetValue(user.Id, out var groupIds)
-//         ? groupIds
-//         : new List<Guid>();
-// }
-
-
-
-        // 6. Return all users
         await Send.OkAsync(users, ct);
     }
 }

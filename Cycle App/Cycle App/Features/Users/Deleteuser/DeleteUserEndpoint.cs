@@ -1,19 +1,22 @@
-
 using Cycle_App.Common.Errors;
 using Cycle_App.Data;
+using CycleMaintenance.Services.Authentication;
 using Dapper;
 using FastEndpoints;
-using Npgsql;
 
 namespace CycleMaintenance.Features.Users.DeleteUser;
 
 public class DeleteUserEndpoint : EndpointWithoutRequest
 {
     private readonly IDbConnectionFactory _dbConnectionFactory;
+    private readonly ICurrentUserService _currentUser;
 
-    public DeleteUserEndpoint(IDbConnectionFactory dbConnectionFactory)
+    public DeleteUserEndpoint(
+        IDbConnectionFactory dbConnectionFactory,
+        ICurrentUserService currentUser)
     {
         _dbConnectionFactory = dbConnectionFactory;
+        _currentUser = currentUser;
     }
 
     public override void Configure()
@@ -38,57 +41,92 @@ public class DeleteUserEndpoint : EndpointWithoutRequest
             return;
         }
 
-        using var connection = _dbConnectionFactory.CreateConnection();
+        await using var connection = await _dbConnectionFactory.CreateOpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionWithActorAsync(
+            _currentUser.UserId,
+            ct);
 
-        if (connection is not NpgsqlConnection dbConnection)
+        try
         {
-            throw new InvalidOperationException(
-                "Expected an Npgsql database connection.");
-        }
+            const string lockUserSql = """
+                SELECT Id, IsActive
+                FROM Users
+                WHERE Id = @UserId
+                  AND DeletedAt IS NULL
+                FOR UPDATE;
+                """;
 
-        await dbConnection.OpenAsync(ct);
+            var existingUser = await connection.QuerySingleOrDefaultAsync<LockedUserRow>(
+                new CommandDefinition(lockUserSql, new { UserId = userId }, transaction: transaction, cancellationToken: ct));
 
-        const string rolesql = """
-        DELETE FROM UserRoles
-        WHERE UserId = @UserId;
-        """;
+            if (existingUser is null)
+            {
+                await transaction.RollbackAsync(ct);
+                await this.SendErrorAsync(
+                    StatusCodes.Status404NotFound,
+                    ErrorCodes.UserNotFound,
+                    "User not found.",
+                    "id",
+                    ErrorCodes.UserNotFound,
+                    "User not found.",
+                    ct);
+                return;
+            }
 
-        const string groupsql = """
-        DELETE FROM UserGroups
-        WHERE UserId = @UserId;
-        """;
+            const string currentRolesSql = """
+                SELECT r.Name
+                FROM UserRoles ur
+                INNER JOIN Roles r ON r.Id = ur.RoleId
+                WHERE ur.UserId = @UserId
+                  AND r.IsActive = TRUE;
+                """;
 
-        const string sql = """
-            DELETE FROM Users
-            WHERE Id = @UserId;
-            """;
+            var currentRoleNames = (await connection.QueryAsync<string>(
+                new CommandDefinition(currentRolesSql, new { UserId = userId }, transaction: transaction, cancellationToken: ct)))
+                .ToList();
 
-        var rowsAffected = await dbConnection.ExecuteAsync(
-            sql,
-            new { UserId = userId }
-        );
-        var roleAffected = await dbConnection.ExecuteAsync(
-            rolesql,
-            new { UserId = userId }
-        );
-        var groupAffected = await dbConnection.ExecuteAsync(
-            groupsql,
-            new { UserId = userId }
-        );
-
-        if (rowsAffected == 0 && roleAffected == 0 && groupAffected == 0)
-        {
-            await this.SendErrorAsync(
-                StatusCodes.Status404NotFound,
-                ErrorCodes.UserNotFound,
-                "User not found.",
-                "id",
-                ErrorCodes.UserNotFound,
-                "User not found.",
+            var guardFailure = await UserLifecycleHelper.EnsureEligibilityMutationAllowedAsync(
+                connection,
+                transaction,
+                _currentUser.UserId,
+                userId,
+                existingUser.IsActive,
+                currentRoleNames,
+                currentRoleNames,
+                newIsActive: false,
+                isSoftDelete: true,
+                removedServiceCenterIds: Array.Empty<Guid>(),
                 ct);
-            return;
-        }
 
-        await Send.NoContentAsync(ct);
+            if (guardFailure is not null)
+            {
+                await transaction.RollbackAsync(ct);
+                await this.SendErrorAsync(
+                    guardFailure.StatusCode,
+                    guardFailure.ErrorCode,
+                    guardFailure.Message,
+                    guardFailure.Field,
+                    guardFailure.ErrorCode,
+                    guardFailure.Message,
+                    ct);
+                return;
+            }
+
+            await UserLifecycleHelper.SoftDeactivateUserAsync(connection, transaction, userId, ct);
+
+            await transaction.CommitAsync(ct);
+            await Send.NoContentAsync(ct);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(ct);
+            throw;
+        }
+    }
+
+    private sealed class LockedUserRow
+    {
+        public Guid Id { get; set; }
+        public bool IsActive { get; set; }
     }
 }

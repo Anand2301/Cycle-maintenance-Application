@@ -28,22 +28,34 @@ public class GetUsersEndpoint
     public override async Task HandleAsync(
         CancellationToken ct)
     {
-        using var connection = _dbConnectionFactory.CreateConnection();
+        await using var connection = await _dbConnectionFactory.CreateOpenConnectionAsync(ct);
 
+        // Canonical technician eligibility: active, non-deleted staff with Employee or Technician
+        // active role and at least one active service centre membership.
         const string sql = """
-            SELECT
-                Id,
-                FirstName,
-                LastName,
-                CASE WHEN @IsAdmin THEN Email ELSE NULL END AS Email
-            FROM Users
-            WHERE IsActive = TRUE
-            ORDER BY FirstName, LastName;
+            SELECT DISTINCT
+                u.Id,
+                u.FirstName,
+                u.LastName,
+                CASE WHEN @IsAdmin THEN u.Email ELSE NULL END AS Email
+            FROM Users u
+            INNER JOIN UserRoles ur ON ur.UserId = u.Id
+            INNER JOIN Roles r ON r.Id = ur.RoleId
+            INNER JOIN UserServiceCenters usc ON usc.UserId = u.Id
+            INNER JOIN ServiceCenters sc ON sc.Id = usc.ServiceCenterId
+            WHERE u.IsActive = TRUE
+              AND u.DeletedAt IS NULL
+              AND r.IsActive = TRUE
+              AND r.Name IN ('Employee', 'Technician')
+              AND sc.IsActive = TRUE
+            ORDER BY u.FirstName, u.LastName;
             """;
 
         var users = await connection.QueryAsync<Response>(
-            sql,
-            new { IsAdmin = _currentUser.IsAdmin });
+            new CommandDefinition(
+                sql,
+                new { IsAdmin = _currentUser.IsAdmin },
+                cancellationToken: ct));
 
         await Send.OkAsync(
             users.ToList(),

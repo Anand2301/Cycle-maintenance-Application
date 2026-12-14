@@ -61,7 +61,55 @@ public class ResetPasswordEndpoint
 
             try
             {
-                // Lock the token row for the duration of the transaction to prevent concurrent reuse.
+                // 1. Resolve token and user identity without acquiring locks yet.
+                const string lookupSql = """
+                    SELECT Id, UserId
+                    FROM UserTokens
+                    WHERE TokenHash = @TokenHash
+                      AND TokenType = @TokenType;
+                    """;
+
+                var tokenLookup = await dbConnection.QuerySingleOrDefaultAsync<ResetTokenLookup>(
+                    new CommandDefinition(
+                        lookupSql,
+                        new
+                        {
+                            TokenHash = tokenHash,
+                            TokenType = PasswordResetTokenHelper.TokenType
+                        },
+                        transaction: transaction,
+                        cancellationToken: ct));
+
+                if (tokenLookup is null)
+                {
+                    await transaction.RollbackAsync(ct);
+                    await this.SendErrorAsync(
+                        StatusCodes.Status400BadRequest,
+                        ErrorCodes.InvalidToken,
+                        "Invalid password reset token.",
+                        "token",
+                        ErrorCodes.InvalidToken,
+                        "Invalid password reset token.",
+                        ct);
+                    return;
+                }
+
+                // 2. Lock Users row first (consistent with administrative deactivation lock order).
+                const string lockUserSql = """
+                    SELECT Id, IsActive, DeletedAt
+                    FROM Users
+                    WHERE Id = @UserId
+                    FOR UPDATE;
+                    """;
+
+                var userRow = await dbConnection.QuerySingleOrDefaultAsync<LockedUserRow>(
+                    new CommandDefinition(
+                        lockUserSql,
+                        new { tokenLookup.UserId },
+                        transaction: transaction,
+                        cancellationToken: ct));
+
+                // 3. Lock UserTokens row second.
                 const string findTokenSql = """
                     SELECT
                         Id,
@@ -69,21 +117,19 @@ public class ResetPasswordEndpoint
                         ExpiresAt,
                         UsedAt
                     FROM UserTokens
-                    WHERE TokenHash = @TokenHash
-                      AND TokenType = @TokenType
+                    WHERE Id = @TokenId
                     FOR UPDATE;
                     """;
 
                 var tokenRecord = await dbConnection.QuerySingleOrDefaultAsync<ResetTokenRecord>(
-                    findTokenSql,
-                    new
-                    {
-                        TokenHash = tokenHash,
-                        TokenType = PasswordResetTokenHelper.TokenType
-                    },
-                    transaction);
+                    new CommandDefinition(
+                        findTokenSql,
+                        new { TokenId = tokenLookup.Id },
+                        transaction: transaction,
+                        cancellationToken: ct));
 
-                if (tokenRecord is null)
+                // 4. Revalidate user eligibility and token validity after acquiring locks.
+                if (userRow is null || !userRow.IsActive || userRow.DeletedAt.HasValue || tokenRecord is null)
                 {
                     await transaction.RollbackAsync(ct);
                     await this.SendErrorAsync(
@@ -134,7 +180,8 @@ public class ResetPasswordEndpoint
                         PasswordHash = @PasswordHash,
                         UpdatedAt = @NowUtc
                     WHERE Id = @UserId
-                      AND IsActive = TRUE;
+                      AND IsActive = TRUE
+                      AND DeletedAt IS NULL;
                     """;
 
                 var usersUpdated = await dbConnection.ExecuteAsync(
@@ -213,6 +260,19 @@ public class ResetPasswordEndpoint
                 Message = "Password has been reset successfully."
             },
             ct);
+    }
+
+    private sealed class ResetTokenLookup
+    {
+        public Guid Id { get; set; }
+        public Guid UserId { get; set; }
+    }
+
+    private sealed class LockedUserRow
+    {
+        public Guid Id { get; set; }
+        public bool IsActive { get; set; }
+        public DateTime? DeletedAt { get; set; }
     }
 
     private sealed class ResetTokenRecord

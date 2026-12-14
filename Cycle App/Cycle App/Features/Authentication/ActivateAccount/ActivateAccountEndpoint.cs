@@ -1,10 +1,9 @@
+using System.Security.Cryptography;
 using Cycle_App.Common.Errors;
 using Cycle_App.Data;
 using CycleMaintenance.Services.Authentication;
 using Dapper;
 using FastEndpoints;
-using System.Security.Cryptography;
-using System.Text;
 
 namespace CycleMaintenance.Features.Authentication.ActivateAccount;
 
@@ -32,12 +31,7 @@ public class ActivateAccountEndpoint
         ActivateAccountRequest req,
         CancellationToken ct)
     {
-        using var connection = _dbConnectionFactory.CreateConnection();
-
-        // 1. Convert the token received from the user
-        //    back into bytes.
         byte[] tokenBytes;
-
         try
         {
             tokenBytes = Convert.FromBase64String(req.Token);
@@ -55,110 +49,209 @@ public class ActivateAccountEndpoint
             return;
         }
 
-        // 2. Hash the token.
-        //    We compare this hash with the one stored in UserTokens.
-        var tokenHash = Convert.ToBase64String(
-            SHA256.HashData(tokenBytes));
+        var tokenHash = Convert.ToBase64String(SHA256.HashData(tokenBytes));
 
-        // 3. Find the activation token.
-        const string findTokenSql = """
-            SELECT
-                Id,
-                UserId,
-                ExpiresAt,
-                UsedAt
-            FROM UserTokens
-            WHERE TokenHash = @TokenHash
-              AND TokenType = 'AccountActivation';
-            """;
+        await using var connection = await _dbConnectionFactory.CreateOpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
 
-        var tokenRecord =
-            await connection.QuerySingleOrDefaultAsync<ActivationTokenRecord>(
-                findTokenSql,
-                new
+        try
+        {
+            // 1. Resolve token and user identity without acquiring locks yet.
+            const string lookupSql = """
+                SELECT Id, UserId
+                FROM UserTokens
+                WHERE TokenHash = @TokenHash
+                  AND TokenType = 'AccountActivation';
+                """;
+
+            var tokenLookup = await connection.QuerySingleOrDefaultAsync<ActivationTokenLookup>(
+                new CommandDefinition(
+                    lookupSql,
+                    new { TokenHash = tokenHash },
+                    transaction: transaction,
+                    cancellationToken: ct));
+
+            if (tokenLookup is null)
+            {
+                await transaction.RollbackAsync(ct);
+                await this.SendErrorAsync(
+                    StatusCodes.Status400BadRequest,
+                    ErrorCodes.InvalidToken,
+                    "Invalid activation token.",
+                    "token",
+                    ErrorCodes.InvalidToken,
+                    "Invalid activation token.",
+                    ct);
+                return;
+            }
+
+            // 2. Lock Users row first (consistent with administrative deactivation lock order).
+            const string lockUserSql = """
+                SELECT Id, DeletedAt
+                FROM Users
+                WHERE Id = @UserId
+                FOR UPDATE;
+                """;
+
+            var userRow = await connection.QuerySingleOrDefaultAsync<LockedUserRow>(
+                new CommandDefinition(
+                    lockUserSql,
+                    new { tokenLookup.UserId },
+                    transaction: transaction,
+                    cancellationToken: ct));
+
+            // 3. Lock UserTokens row second.
+            const string findTokenSql = """
+                SELECT
+                    Id,
+                    UserId,
+                    ExpiresAt,
+                    UsedAt
+                FROM UserTokens
+                WHERE Id = @TokenId
+                FOR UPDATE;
+                """;
+
+            var tokenRecord = await connection.QuerySingleOrDefaultAsync<ActivationTokenRecord>(
+                new CommandDefinition(
+                    findTokenSql,
+                    new { TokenId = tokenLookup.Id },
+                    transaction: transaction,
+                    cancellationToken: ct));
+
+            // 4. Revalidate user eligibility and token validity after acquiring locks.
+            if (userRow is null || userRow.DeletedAt.HasValue || tokenRecord is null)
+            {
+                await transaction.RollbackAsync(ct);
+                await this.SendErrorAsync(
+                    StatusCodes.Status400BadRequest,
+                    ErrorCodes.InvalidToken,
+                    "Invalid activation token.",
+                    "token",
+                    ErrorCodes.InvalidToken,
+                    "Invalid activation token.",
+                    ct);
+                return;
+            }
+
+            if (tokenRecord.UsedAt.HasValue)
+            {
+                await transaction.RollbackAsync(ct);
+                await this.SendErrorAsync(
+                    StatusCodes.Status400BadRequest,
+                    ErrorCodes.TokenAlreadyUsed,
+                    "This activation token has already been used.",
+                    "token",
+                    ErrorCodes.TokenAlreadyUsed,
+                    "This activation token has already been used.",
+                    ct);
+                return;
+            }
+
+            if (tokenRecord.ExpiresAt <= DateTime.UtcNow)
+            {
+                await transaction.RollbackAsync(ct);
+                await this.SendErrorAsync(
+                    StatusCodes.Status400BadRequest,
+                    ErrorCodes.TokenExpired,
+                    "This activation token has expired.",
+                    "token",
+                    ErrorCodes.TokenExpired,
+                    "This activation token has expired.",
+                    ct);
+                return;
+            }
+
+            var passwordHash = _passwordHasher.HashPassword(req.NewPassword);
+
+            const string updateUserSql = """
+                UPDATE Users
+                SET
+                    PasswordHash = @PasswordHash,
+                    IsActive = TRUE,
+                    UpdatedAt = NOW()
+                WHERE Id = @UserId
+                  AND DeletedAt IS NULL;
+                """;
+
+            var usersUpdated = await connection.ExecuteAsync(
+                new CommandDefinition(
+                    updateUserSql,
+                    new { PasswordHash = passwordHash, UserId = tokenRecord.UserId },
+                    transaction: transaction,
+                    cancellationToken: ct));
+
+            if (usersUpdated != 1)
+            {
+                await transaction.RollbackAsync(ct);
+                await this.SendErrorAsync(
+                    StatusCodes.Status400BadRequest,
+                    ErrorCodes.InvalidToken,
+                    "Invalid activation token.",
+                    "token",
+                    ErrorCodes.InvalidToken,
+                    "Invalid activation token.",
+                    ct);
+                return;
+            }
+
+            const string consumeTokenSql = """
+                UPDATE UserTokens
+                SET UsedAt = NOW()
+                WHERE Id = @TokenId
+                  AND UsedAt IS NULL;
+                """;
+
+            var tokensUpdated = await connection.ExecuteAsync(
+                new CommandDefinition(
+                    consumeTokenSql,
+                    new { TokenId = tokenRecord.Id },
+                    transaction: transaction,
+                    cancellationToken: ct));
+
+            if (tokensUpdated != 1)
+            {
+                await transaction.RollbackAsync(ct);
+                await this.SendErrorAsync(
+                    StatusCodes.Status400BadRequest,
+                    ErrorCodes.TokenAlreadyUsed,
+                    "This activation token has already been used.",
+                    "token",
+                    ErrorCodes.TokenAlreadyUsed,
+                    "This activation token has already been used.",
+                    ct);
+                return;
+            }
+
+            await transaction.CommitAsync(ct);
+
+            await Send.OkAsync(
+                new ActivateAccountResponse
                 {
-                    TokenHash = tokenHash
-                });
-
-        // 4. Make sure the token exists.
-        if (tokenRecord is null)
-        {
-            await this.SendErrorAsync(
-                StatusCodes.Status400BadRequest,
-                ErrorCodes.InvalidToken,
-                "Invalid activation token.",
-                "token",
-                ErrorCodes.InvalidToken,
-                "Invalid activation token.",
+                    Message = "Account activated successfully."
+                },
                 ct);
-            return;
         }
-
-        // 5. Make sure the token hasn't already been used.
-        if (tokenRecord.UsedAt.HasValue)
+        catch
         {
-            await this.SendErrorAsync(
-                StatusCodes.Status400BadRequest,
-                ErrorCodes.TokenAlreadyUsed,
-                "This activation token has already been used.",
-                "token",
-                ErrorCodes.TokenAlreadyUsed,
-                "This activation token has already been used.",
-                ct);
-            return;
+            await transaction.RollbackAsync(ct);
+            throw;
         }
-
-        // 6. Make sure the token hasn't expired.
-        if (tokenRecord.ExpiresAt <= DateTime.UtcNow)
-        {
-            await this.SendErrorAsync(
-                StatusCodes.Status400BadRequest,
-                ErrorCodes.TokenExpired,
-                "This activation token has expired.",
-                "token",
-                ErrorCodes.TokenExpired,
-                "This activation token has expired.",
-                ct);
-            return;
-        }
-
-        // 7. Hash the user's new password.
-        var passwordHash =
-            _passwordHasher.HashPassword(req.NewPassword);
-
-        // 8. Update the user and mark the token as used.
-        const string updateSql = """
-            UPDATE Users
-            SET
-                PasswordHash = @PasswordHash,
-                IsActive = TRUE,
-                UpdatedAt = NOW()
-            WHERE Id = @UserId;
-
-            UPDATE UserTokens
-            SET UsedAt = NOW()
-            WHERE Id = @TokenId;
-            """;
-
-        await connection.ExecuteAsync(
-            updateSql,
-            new
-            {
-                PasswordHash = passwordHash,
-                UserId = tokenRecord.UserId,
-                TokenId = tokenRecord.Id
-            });
-
-        // 9. Tell the user that activation succeeded.
-        await Send.OkAsync(
-            new ActivateAccountResponse
-            {
-                Message = "Account activated successfully."
-            },
-            ct);
     }
 
-    private class ActivationTokenRecord
+    private sealed class ActivationTokenLookup
+    {
+        public Guid Id { get; set; }
+        public Guid UserId { get; set; }
+    }
+
+    private sealed class LockedUserRow
+    {
+        public Guid Id { get; set; }
+        public DateTime? DeletedAt { get; set; }
+    }
+
+    private sealed class ActivationTokenRecord
     {
         public Guid Id { get; set; }
         public Guid UserId { get; set; }

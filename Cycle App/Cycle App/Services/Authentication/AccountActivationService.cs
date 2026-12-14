@@ -1,7 +1,7 @@
-﻿using Cycle_App.Data;
-using Dapper;
 using System.Security.Cryptography;
-using System.Text;
+using Cycle_App.Data;
+using Dapper;
+using Npgsql;
 
 namespace CycleMaintenance.Services.Authentication;
 
@@ -19,14 +19,22 @@ public class AccountActivationService : IAccountActivationService
         Guid userId,
         CancellationToken ct)
     {
+        await using var connection = await _dbConnectionFactory.CreateOpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        var token = await CreateActivationTokenAsync(connection, transaction, userId, ct);
+        await transaction.CommitAsync(ct);
+        return token;
+    }
+
+    public async Task<string> CreateActivationTokenAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        Guid userId,
+        CancellationToken ct)
+    {
         var tokenBytes = RandomNumberGenerator.GetBytes(32);
-
         var token = Convert.ToBase64String(tokenBytes);
-
-        var tokenHash = Convert.ToBase64String(
-            SHA256.HashData(tokenBytes));
-
-        using var connection = _dbConnectionFactory.CreateConnection();
+        var tokenHash = Convert.ToBase64String(SHA256.HashData(tokenBytes));
 
         const string sql = """
             INSERT INTO UserTokens
@@ -46,14 +54,17 @@ public class AccountActivationService : IAccountActivationService
             """;
 
         await connection.ExecuteAsync(
-            sql,
-            new
-            {
-                UserId = userId,
-                TokenHash = tokenHash,
-                TokenType = "AccountActivation",
-                ExpiresAt = DateTime.UtcNow.AddHours(24)
-            });
+            new CommandDefinition(
+                sql,
+                new
+                {
+                    UserId = userId,
+                    TokenHash = tokenHash,
+                    TokenType = "AccountActivation",
+                    ExpiresAt = DateTime.UtcNow.AddHours(24)
+                },
+                transaction: transaction,
+                cancellationToken: ct));
 
         return token;
     }

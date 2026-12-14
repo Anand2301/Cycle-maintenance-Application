@@ -13,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Cycle_App.Tests;
 
+[Collection("DatabaseIntegration")]
 public class ApiIntegrationTests : IClassFixture<ApiIntegrationTests.TestWebAppFactory>
 {
     private readonly TestWebAppFactory _factory;

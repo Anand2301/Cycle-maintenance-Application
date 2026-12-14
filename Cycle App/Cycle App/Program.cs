@@ -26,6 +26,7 @@ builder.Services.AddScoped<IWhatsAppService, WhatsAppService>();
 builder.Services.AddScoped<IPasswordHasher, Argon2PasswordHasher>();
 builder.Services.AddScoped<IAccountActivationService, AccountActivationService>();
 builder.Services.AddScoped<IJwtService, JwtService>();
+builder.Services.AddScoped<ITokenUserValidationService, TokenUserValidationService>();
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 builder.Services.AddScoped<IEmailService, EmailService>();
 
@@ -129,9 +130,43 @@ builder.Services
 
         options.Events = new JwtBearerEvents
         {
+            OnTokenValidated = async context =>
+            {
+                var validator = context.HttpContext.RequestServices
+                    .GetRequiredService<ITokenUserValidationService>();
+
+                var result = await validator.ValidateAsync(
+                    context.Principal,
+                    context.HttpContext.RequestAborted);
+
+                if (result.Outcome == TokenValidationOutcome.Unavailable)
+                {
+                    context.HttpContext.Items[TokenUserValidationService.ValidationUnavailableItemKey] = true;
+                    context.Fail(result.FailureReason ?? "Authentication validation unavailable.");
+                }
+                else if (result.Outcome == TokenValidationOutcome.Unauthorized)
+                {
+                    context.Fail(result.FailureReason ?? "User is not authorized.");
+                }
+            },
             OnChallenge = async context =>
             {
                 context.HandleResponse();
+
+                if (context.HttpContext.Items.ContainsKey(TokenUserValidationService.ValidationUnavailableItemKey))
+                {
+                    var unavailableError = ApiErrorFactory.Create(
+                        context.HttpContext,
+                        StatusCodes.Status503ServiceUnavailable,
+                        ErrorCodes.DatabaseError,
+                        "Authentication service is temporarily unavailable.");
+
+                    await ApiErrorFactory.WriteAsync(
+                        context.HttpContext,
+                        unavailableError,
+                        context.HttpContext.RequestAborted);
+                    return;
+                }
 
                 var hasAuthHeader = !string.IsNullOrWhiteSpace(
                     context.Request.Headers.Authorization);

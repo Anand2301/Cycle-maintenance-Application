@@ -1,10 +1,8 @@
-
 using Cycle_App.Common.Errors;
 using Cycle_App.Data;
 using CycleMaintenance.Services.Authentication;
 using Dapper;
 using FastEndpoints;
-using Npgsql;
 
 namespace CycleMaintenance.Features.Users.UpdateUser;
 
@@ -12,11 +10,14 @@ public class UpdateUserEndpoint
     : Endpoint<UpdateUserRequest, UpdateUserResponse>
 {
     private readonly IDbConnectionFactory _dbConnectionFactory;
+    private readonly ICurrentUserService _currentUser;
 
     public UpdateUserEndpoint(
-        IDbConnectionFactory dbConnectionFactory)
+        IDbConnectionFactory dbConnectionFactory,
+        ICurrentUserService currentUser)
     {
         _dbConnectionFactory = dbConnectionFactory;
+        _currentUser = currentUser;
     }
 
     public override void Configure()
@@ -29,7 +30,6 @@ public class UpdateUserEndpoint
         UpdateUserRequest req,
         CancellationToken ct)
     {
-        // 1. Get user ID from route
         var userId = Route<Guid>("id");
         if (userId == Guid.Empty)
         {
@@ -44,62 +44,27 @@ public class UpdateUserEndpoint
             return;
         }
 
-        using var connection = _dbConnectionFactory.CreateConnection();
-
-        if (connection is not NpgsqlConnection dbConnection)
-        {
-            throw new InvalidOperationException(
-                "Expected an Npgsql database connection.");
-        }
-
-        // 2. Open database connection
-        await dbConnection.OpenAsync(ct);
-
-        // 3. Begin transaction
-        using var transaction = await dbConnection.BeginTransactionAsync(ct);
+        await using var connection = await _dbConnectionFactory.CreateOpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionWithActorAsync(
+            _currentUser.UserId,
+            ct);
 
         try
         {
-            
-
-            // 5. Update user details
-            const string updateUserSql = """
-                UPDATE Users
-                SET
-                    FirstName = @FirstName,
-                    LastName = @LastName,
-                    Email = @Email,
-                    PhoneNumber = @PhoneNumber,
-                    IsActive = @IsActive
+            const string lockUserSql = """
+                SELECT Id, IsActive
+                FROM Users
                 WHERE Id = @Id
-                RETURNING
-                    Id,
-                    FirstName,
-                    LastName,
-                    Email,
-                    PhoneNumber,
-                    IsActive,
-                    CreatedAt;
+                  AND DeletedAt IS NULL
+                FOR UPDATE;
                 """;
 
-            var user = await dbConnection.QuerySingleOrDefaultAsync<UpdateUserResponse>(
-                updateUserSql,
-                new
-                {
-                    Id = userId,
-                    req.FirstName,
-                    req.LastName,
-                    req.Email,
-                    req.PhoneNumber,
-                    req.IsActive
-                },
-                transaction);
+            var existingUser = await connection.QuerySingleOrDefaultAsync<LockedUserRow>(
+                new CommandDefinition(lockUserSql, new { Id = userId }, transaction: transaction, cancellationToken: ct));
 
-            // 6. Check whether user exists
-            if (user == null)
+            if (existingUser is null)
             {
                 await transaction.RollbackAsync(ct);
-
                 await this.SendErrorAsync(
                     StatusCodes.Status404NotFound,
                     ErrorCodes.UserNotFound,
@@ -111,92 +76,269 @@ public class UpdateUserEndpoint
                 return;
             }
 
-            // 7. Remove previous role assignments
-            const string deleteRolesSql = """
-                DELETE FROM UserRoles
+            const string currentRolesSql = """
+                SELECT r.Name
+                FROM UserRoles ur
+                INNER JOIN Roles r ON r.Id = ur.RoleId
+                WHERE ur.UserId = @UserId
+                  AND r.IsActive = TRUE;
+                """;
+
+            var currentRoleNames = (await connection.QueryAsync<string>(
+                new CommandDefinition(currentRolesSql, new { UserId = userId }, transaction: transaction, cancellationToken: ct)))
+                .ToList();
+
+            const string currentScSql = """
+                SELECT ServiceCenterId
+                FROM UserServiceCenters
                 WHERE UserId = @UserId;
                 """;
 
-            await dbConnection.ExecuteAsync(
-                deleteRolesSql,
-                new { UserId = userId },
-                transaction);
+            var currentServiceCenterIds = (await connection.QueryAsync<Guid>(
+                new CommandDefinition(currentScSql, new { UserId = userId }, transaction: transaction, cancellationToken: ct)))
+                .ToList();
 
-            // 8. Insert updated role assignments
-            const string insertRoleSql = """
-                INSERT INTO UserRoles
-                (
-                    Id,
-                    UserId,
-                    RoleId,
-                    CreatedAt
-                )
-                VALUES
-                (
-                    gen_random_uuid(),
-                    @UserId,
-                    @RoleId,
-                    NOW()
-                );
-                """;
-
-            foreach (var roleId in (req.RoleIds ?? new()).Distinct())
+            IReadOnlyList<ResolvedRole>? resolvedRoles = null;
+            if (req.RoleIds is not null)
             {
-                await dbConnection.ExecuteAsync(
-                    insertRoleSql,
-                    new
-                    {
-                        UserId = userId,
-                        RoleId = roleId
-                    },
-                    transaction);
+                var (roles, roleFailure) = await UserLifecycleHelper.ValidateRolesAsync(
+                    connection,
+                    transaction,
+                    req.RoleIds,
+                    ct);
+                if (roleFailure is not null)
+                {
+                    await transaction.RollbackAsync(ct);
+                    await this.SendErrorAsync(
+                        roleFailure.StatusCode,
+                        roleFailure.ErrorCode,
+                        roleFailure.Message,
+                        roleFailure.Field,
+                        roleFailure.ErrorCode,
+                        roleFailure.Message,
+                        ct);
+                    return;
+                }
+
+                resolvedRoles = roles;
             }
 
-            // 9. Remove previous group assignments
-            const string deleteGroupsSql = """
-                DELETE FROM UserGroups
-                WHERE UserId = @UserId;
-                """;
-
-            await dbConnection.ExecuteAsync(
-                deleteGroupsSql,
-                new { UserId = userId },
-                transaction);
-
-            // 10. Insert updated group assignments
-            const string insertGroupSql = """
-                INSERT INTO UserGroups
-                (
-                    Id,
-                    UserId,
-                    GroupId,
-                    CreatedAt
-                )
-                VALUES
-                (
-                    gen_random_uuid(),
-                    @UserId,
-                    @GroupId,
-                    NOW()
-                );
-                """;
-
-            foreach (var groupId in (req.GroupIds ?? new()).Distinct())
+            IReadOnlyList<Guid>? resolvedGroupIds = null;
+            if (req.GroupIds is not null)
             {
-                await dbConnection.ExecuteAsync(
-                    insertGroupSql,
-                    new
-                    {
-                        UserId = userId,
-                        GroupId = groupId
-                    },
-                    transaction);
+                var (groupIds, groupFailure) = await UserLifecycleHelper.ValidateGroupsAsync(
+                    connection,
+                    transaction,
+                    req.GroupIds,
+                    ct);
+                if (groupFailure is not null)
+                {
+                    await transaction.RollbackAsync(ct);
+                    await this.SendErrorAsync(
+                        groupFailure.StatusCode,
+                        groupFailure.ErrorCode,
+                        groupFailure.Message,
+                        groupFailure.Field,
+                        groupFailure.ErrorCode,
+                        groupFailure.Message,
+                        ct);
+                    return;
+                }
+
+                resolvedGroupIds = groupIds;
             }
 
-            // 11. Commit all changes
+            IReadOnlyList<ResolvedServiceCenter>? resolvedServiceCenters = null;
+            if (req.ServiceCenterIds is not null)
+            {
+                var (scs, scFailure) = await UserLifecycleHelper.ResolveServiceCentersAsync(
+                    connection,
+                    transaction,
+                    req.ServiceCenterIds,
+                    req.PrimaryServiceCenterId,
+                    defaultToMainIfNull: false,
+                    ct);
+                if (scFailure is not null)
+                {
+                    await transaction.RollbackAsync(ct);
+                    await this.SendErrorAsync(
+                        scFailure.StatusCode,
+                        scFailure.ErrorCode,
+                        scFailure.Message,
+                        scFailure.Field,
+                        scFailure.ErrorCode,
+                        scFailure.Message,
+                        ct);
+                    return;
+                }
+
+                resolvedServiceCenters = scs;
+            }
+
+            var newRoleNames = resolvedRoles is not null
+                ? resolvedRoles.Select(r => r.Name).ToList()
+                : currentRoleNames;
+
+            var removedServiceCenterIds = resolvedServiceCenters is not null
+                ? currentServiceCenterIds
+                    .Except(resolvedServiceCenters.Select(sc => sc.Id))
+                    .ToList()
+                : new List<Guid>();
+
+            var guardFailure = await UserLifecycleHelper.EnsureEligibilityMutationAllowedAsync(
+                connection,
+                transaction,
+                _currentUser.UserId,
+                userId,
+                existingUser.IsActive,
+                currentRoleNames,
+                newRoleNames,
+                req.IsActive,
+                isSoftDelete: !req.IsActive,
+                removedServiceCenterIds,
+                ct);
+
+            if (guardFailure is not null)
+            {
+                await transaction.RollbackAsync(ct);
+                await this.SendErrorAsync(
+                    guardFailure.StatusCode,
+                    guardFailure.ErrorCode,
+                    guardFailure.Message,
+                    guardFailure.Field,
+                    guardFailure.ErrorCode,
+                    guardFailure.Message,
+                    ct);
+                return;
+            }
+
+            const string updateUserSql = """
+                UPDATE Users
+                SET
+                    FirstName = @FirstName,
+                    LastName = @LastName,
+                    Email = @Email,
+                    PhoneNumber = @PhoneNumber,
+                    IsActive = @IsActive,
+                    DeletedAt = CASE WHEN @IsActive THEN NULL ELSE NOW() END,
+                    UpdatedAt = NOW()
+                WHERE Id = @Id
+                  AND DeletedAt IS NULL
+                RETURNING
+                    Id,
+                    FirstName,
+                    COALESCE(LastName, '') AS LastName,
+                    COALESCE(Email, '') AS Email,
+                    PhoneNumber,
+                    IsActive,
+                    CreatedAt;
+                """;
+
+            var user = await connection.QuerySingleAsync<UpdateUserResponse>(
+                new CommandDefinition(
+                    updateUserSql,
+                    new
+                    {
+                        Id = userId,
+                        req.FirstName,
+                        req.LastName,
+                        req.Email,
+                        req.PhoneNumber,
+                        req.IsActive
+                    },
+                    transaction: transaction,
+                    cancellationToken: ct));
+
+            if (!req.IsActive)
+            {
+                // Consistent administrative soft-deactivation: revoke unused tokens and preserve relationships.
+                await connection.ExecuteAsync(
+                    new CommandDefinition(
+                        "UPDATE UserTokens SET UsedAt = NOW() WHERE UserId = @UserId AND UsedAt IS NULL;",
+                        new { UserId = userId },
+                        transaction: transaction,
+                        cancellationToken: ct));
+            }
+            else
+            {
+                if (resolvedRoles is not null)
+                {
+                    await connection.ExecuteAsync(
+                        new CommandDefinition(
+                            "DELETE FROM UserRoles WHERE UserId = @UserId;",
+                            new { UserId = userId },
+                            transaction: transaction,
+                            cancellationToken: ct));
+
+                    const string insertRoleSql = """
+                        INSERT INTO UserRoles (Id, UserId, RoleId, CreatedAt)
+                        VALUES (gen_random_uuid(), @UserId, @RoleId, NOW());
+                        """;
+
+                    foreach (var role in resolvedRoles)
+                    {
+                        await connection.ExecuteAsync(
+                            new CommandDefinition(
+                                insertRoleSql,
+                                new { UserId = userId, RoleId = role.Id },
+                                transaction: transaction,
+                                cancellationToken: ct));
+                    }
+                }
+
+                if (resolvedGroupIds is not null)
+                {
+                    await connection.ExecuteAsync(
+                        new CommandDefinition(
+                            "DELETE FROM UserGroups WHERE UserId = @UserId;",
+                            new { UserId = userId },
+                            transaction: transaction,
+                            cancellationToken: ct));
+
+                    const string insertGroupSql = """
+                        INSERT INTO UserGroups (Id, UserId, GroupId, CreatedAt)
+                        VALUES (gen_random_uuid(), @UserId, @GroupId, NOW());
+                        """;
+
+                    foreach (var groupId in resolvedGroupIds)
+                    {
+                        await connection.ExecuteAsync(
+                            new CommandDefinition(
+                                insertGroupSql,
+                                new { UserId = userId, GroupId = groupId },
+                                transaction: transaction,
+                                cancellationToken: ct));
+                    }
+                }
+
+                if (resolvedServiceCenters is not null)
+                {
+                    await connection.ExecuteAsync(
+                        new CommandDefinition(
+                            "DELETE FROM UserServiceCenters WHERE UserId = @UserId;",
+                            new { UserId = userId },
+                            transaction: transaction,
+                            cancellationToken: ct));
+
+                    const string insertScSql = """
+                        INSERT INTO UserServiceCenters (Id, UserId, ServiceCenterId, IsPrimary, AssignedAt)
+                        VALUES (gen_random_uuid(), @UserId, @ServiceCenterId, @IsPrimary, NOW());
+                        """;
+
+                    foreach (var sc in resolvedServiceCenters)
+                    {
+                        await connection.ExecuteAsync(
+                            new CommandDefinition(
+                                insertScSql,
+                                new { UserId = userId, ServiceCenterId = sc.Id, sc.IsPrimary },
+                                transaction: transaction,
+                                cancellationToken: ct));
+                    }
+                }
+            }
+
             await transaction.CommitAsync(ct);
 
-            // 12. Return updated user
             await Send.OkAsync(user, ct);
         }
         catch
@@ -204,5 +346,11 @@ public class UpdateUserEndpoint
             await transaction.RollbackAsync(ct);
             throw;
         }
+    }
+
+    private sealed class LockedUserRow
+    {
+        public Guid Id { get; set; }
+        public bool IsActive { get; set; }
     }
 }

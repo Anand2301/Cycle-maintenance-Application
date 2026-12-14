@@ -1,4 +1,4 @@
-﻿namespace CycleMaintenance.Features.Users.CreateUser;
+namespace CycleMaintenance.Features.Users.CreateUser;
 
 public class CreateUserResponse
 {
@@ -9,4 +9,5 @@ public class CreateUserResponse
     public string PhoneNumber { get; set; } = string.Empty;
     public bool IsActive { get; set; }
     public DateTime CreatedAt { get; set; }
+    public bool? ActivationEmailSent { get; set; }
 }
