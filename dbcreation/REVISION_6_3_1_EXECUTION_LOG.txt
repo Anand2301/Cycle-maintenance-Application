@@ -1,0 +1,183 @@
+================================================================================
+CYCLE MAINTENANCE PLATFORM — DATABASE VALIDATION SUITE REVISION 6.3.1
+Target: PostgreSQL 16.16 and PostgreSQL 15.20 Disposable Local Clusters
+Workspace Directory:     /Users/shyamsv/Desktop/c-api
+Schema Script Path:      /Users/shyamsv/Desktop/c-api/Revision_6.3.1_Final_Schema.sql
+Isolated Parent Temp:    /var/folders/wg/f461shgj7f3c4q7dwc1sz2dr0000gn/T/pg_disp_631_3174_1795382246_52kjvnnp
+================================================================================
+
+--- Running Harness Safety & Directory Ownership Verification Unit Tests ---
+[PASS] Harness Safety :: Test-owned directory cleanup safety verification - Verified marker-based ownership validation.
+[PASS] Harness Safety :: Unmarked directory deletion refusal - Correctly refused deletion of unmarked directory: Refusing cleanup: '/private/var/folders/wg/f461shgj7f3c4q7dwc1sz2dr0000gn/T/unmarked_test_dir_202i2jzw' does not reside inside expected parent '/private/var/folders/wg/f461shgj7f3c4q7dwc1sz2dr0000gn/T/pg_disp_631_3174_1795382246_52kjvnnp'
+[PASS] Harness Safety :: Arbitrary system path protection - Protected system path from cleanup: Refusing cleanup: '/private/tmp' does not reside inside expected parent '/private/var/folders/wg/f461shgj7f3c4q7dwc1sz2dr0000gn/T/pg_disp_631_3174_1795382246_52kjvnnp'
+
+================================================================================
+STARTING VALIDATION RUN FOR POSTGRESQL 16
+================================================================================
+
+--- Setting up disposable PostgreSQL 16 cluster on port 5433 ---
+Data directory: /var/folders/wg/f461shgj7f3c4q7dwc1sz2dr0000gn/T/pg_disp_631_3174_1795382246_52kjvnnp/pg16_data
+PostgreSQL 16 is running and ready on port 5433 (socket in /var/folders/wg/f461shgj7f3c4q7dwc1sz2dr0000gn/T/pg_disp_631_3174_1795382246_52kjvnnp).
+
+[EXEC] Installing schema on PostgreSQL 16 (Port 5433)...
+[PASS] PostgreSQL 16 :: Clean Schema Installation (PG16) - Successfully installed Revision 6.3.1 schema on PG16.
+
+[EXEC] Verifying object counts on PostgreSQL 16...
+[PASS] PostgreSQL 16 :: Object Verification & Counts (PG16) - Tables: 44, Views: 3, Funcs: 89, Triggers: 85, Indexes: 149, FKs: 91
+
+[EXEC] Executing Phase 1 validation tests on PostgreSQL 16...
+[PASS] Lookup Tables :: Statuses seed data & backend UUID stability - All 9 stable Status UUIDs confirmed.
+[PASS] Lookup Tables :: Roles seed data & active status - All 4 core roles active and verified.
+[PASS] Lookup Tables :: Groups seed data & active status - All 4 employee work groups verified.
+[PASS] Lookup Tables :: Priorities seed data & active status - All 4 ticket priorities verified.
+[PASS] Lookup Tables :: Lookup active/inactive toggle - Successfully deactivated and reactivated lookup record.
+[PASS] Lookup Tables :: Lookup deletion protection (RESTRICT) - Protected from deletion via RESTRICT constraint: ForeignKeyViolation
+[PASS] Customer CRUD :: Customer creation via Customers view - Customer 83351def-85df-4841-a294-144baef090d4 created with normalized contacts.
+[PASS] Customer CRUD :: Walk-in customer creation (null email) - Walk-in customer dfa02efd-c90e-4b5f-a58d-06fdc4edef93 created with auto +91 prefix.
+[PASS] Customer CRUD :: Customer retrieval and search - Retrieved customer 83351def-85df-4841-a294-144baef090d4 by ID and search query.
+[PASS] Customer CRUD :: Customer updates via Customers view - Customer details updated successfully.
+[PASS] Customer CRUD :: Customer phone uniqueness enforcement - Correctly blocked duplicate phone: UniqueViolation
+[PASS] Customer CRUD :: Customer phone format bypass prevention - Correctly normalized and blocked duplicate formatted phone: UniqueViolation
+[PASS] Customer CRUD :: Customer soft-deletion via view - Customer dfa02efd-c90e-4b5f-a58d-06fdc4edef93 soft-deleted with DeletedAt timestamp.
+[PASS] Customer CRUD :: Customer hard-delete prevention - Hard delete blocked by trigger: RaiseException
+[PASS] Bicycle CRUD :: Bicycle creation with QrToken - Cycle d3f79d08-870b-41eb-b872-0006a4027e7e created with QrToken e3019309-0e05-4336-a171-a2dd64a63491.
+[PASS] Bicycle CRUD :: Bicycle retrieval by ID and QrToken - Retrieved bicycle via direct ID and secure QrToken.
+[PASS] Bicycle CRUD :: Bicycle updates - Bicycle metadata updated successfully.
+[PASS] Bicycle CRUD :: Bicycle listing & search - Found 1 active bicycles joined with customer details.
+[PASS] Bicycle CRUD :: Bicycle serial uppercase uniqueness - Correctly blocked duplicate serial case-insensitively: UniqueViolation
+[PASS] Bicycle CRUD :: Bicycle ownership history tracking - Recorded bicycle ownership transfer 905951df-42bb-498f-86ac-d9289f6957d5.
+[PASS] Bicycle CRUD :: Bicycle soft-deletion - Bicycle 1ab33521-7848-4a31-9497-13fe2f215f07 soft-deleted with timestamp.
+[PASS] Bicycle CRUD :: Bicycle hard-deletion prevention - Hard delete blocked by trigger: RaiseException
+[PASS] Technician CRUD :: Technician creation via Technicians view - Technician 0316c192-e7c7-4daf-a6e6-de9b0c346504 (Mahesh Gowda) auto-provisioned staff, role, profile, and center.
+[PASS] Technician CRUD :: Technician details retrieval - Retrieved technician profile for Mahesh Gowda.
+[PASS] Technician CRUD :: Technician updates via Technicians view - Updated technician title and normalized phone.
+[PASS] Technician CRUD :: Technician listing & search - Found 1 active technicians.
+[PASS] Technician CRUD :: Technician deactivation via IsActive - Technician 0316c192-e7c7-4daf-a6e6-de9b0c346504 deactivated (IsActive=FALSE).
+[PASS] Technician CRUD :: Inactive technician assignment prevention - Correctly blocked inactive technician assignment: RaiseException
+[PASS] Appointment Sync & Timezone :: Appointment creation with date/time in Asia/Kolkata - Stored local 10:30:00 -> ScheduledAt 2026-11-25 10:30:00+05:30 (Kolkata local matches exactly).
+[PASS] Appointment Sync & Timezone :: Appointment date update & ScheduledAt resynchronization - Updated date to 2026-11-26, ScheduledAt correctly updated to 2026-11-26 10:30:00+05:30 without stale values.
+[PASS] Appointment Sync & Timezone :: Appointment time update & ScheduledAt resynchronization - Updated time to 14:30:00, ScheduledAt correctly updated to 2026-11-26 14:30:00+05:30.
+[PASS] Appointment Sync & Timezone :: ScheduledAt update & local Date/Time synchronization - ScheduledAt set to UTC; local Date=2026-11-30, Time=12:00:00 in Kolkata.
+[PASS] Appointment Sync & Timezone :: Conflicting input source-of-truth precedence - Local Date/Time (2026-12-05 09:00) took precedence; ScheduledAt synchronized to 2026-12-05 09:00:00+05:30.
+[PASS] Appointment Sync & Timezone :: Non-UTC service centre timezone (America/New_York) - 10:30:00 in America/New_York converted correctly to 2026-11-25 21:00:00+05:30 (local 10:30 preserved).
+[PASS] Appointment Sync & Timezone :: Invalid service centre timezone rejection - Invalid timezone explicitly rejected: RaiseException
+[PASS] Appointment Booking :: Appointment booking without cycle - Appointment daa0cf57-4747-44c6-bbc4-e699247b89ca booked successfully with NULL CycleId.
+[PASS] Appointment Booking :: Appointment cycle ownership validation - Cycle ownership enforced: RaiseException
+[PASS] Appointment Booking :: Appointment history initial log - Initial booking logged in history (OldStatus=NULL, NewStatus=Booked).
+[PASS] Appointment Booking :: Appointment status transition logging - Status change logged: Booked -> Confirmed.
+[PASS] Appointment Booking :: Appointment history immutability - History records protected by trigger: RaiseException
+[PASS] Appointment Booking :: Appointment hard-delete prevention - Hard delete blocked by trigger: RaiseException
+[PASS] Appointment Booking :: Appointment soft-delete - Appointment daa0cf57-4747-44c6-bbc4-e699247b89ca soft-deleted with timestamp.
+[PASS] Ticket & Appointment Link :: Ticket creation linked to appointment - Ticket cb7ff481-41c8-4fa8-a160-0b20149aecf8 linked to appointment 6f239fcb-b364-4bc8-8d1e-5cd0bb4184cf.
+[PASS] Ticket & Appointment Link :: Bidirectional ticket synchronization - Appointments.TicketId auto-synced to cb7ff481-41c8-4fa8-a160-0b20149aecf8 and status transitioned to TicketCreated.
+[PASS] Ticket & Appointment Link :: Duplicate ticket creation prevention (sequential) - Correctly blocked duplicate ticket creation: UniqueViolation
+[PASS] Ticket & Appointment Link :: Concurrent duplicate ticket prevention - Concurrency serialized: Exactly 1 thread succeeded (2492e6e7-74ab-4589-801b-67b07f991fd2), 1 failed (UniqueViolation). Relational state intact.
+[PASS] Dashboard Analytics :: Dashboard total appointments count - Total active appointments: 3.
+[PASS] Dashboard Analytics :: Dashboard appointments with tickets - Appointments with tickets created: 2.
+[PASS] Dashboard Analytics :: Dashboard appointments without tickets - Appointments without tickets: 2.
+[PASS] Dashboard Analytics :: AppointmentDashboardView details projection - Dashboard view verified: Customer=Aarav K. Patel, Model=Domane AL 2, HasTicket=True, Status=New, TimeZone=Asia/Kolkata.
+[PASS] Ticket CRUD :: Primary assignee synchronization - Ticket primary assignee synced to TicketAssignments (LeadMechanic: 0316c192-e7c7-4daf-a6e6-de9b0c346504).
+[PASS] Ticket CRUD :: Ticket status transition logging - Ticket transition logged in TicketStatusHistory.
+[PASS] Ticket CRUD :: Ticket notes CRUD - Created and retrieved ticket note 5859a534-1ff3-4c64-9f65-c97440c19f3e.
+[PASS] Ticket CRUD :: Ticket status history immutability - Tampering blocked by trigger: RaiseException
+[PASS] Ticket CRUD :: Ticket cancellation actor context requirement - Actor context enforced: RaiseException
+[PASS] Ticket CRUD :: Admin ticket cancellation with reason - Ticket cancelled by admin fd2c131a-e83b-4b2c-a769-cb53cef23517 with reason and timestamp.
+[PASS] Ticket CRUD :: Reopening cancelled ticket blocked - Reopening prevented: RaiseException
+[PASS] Technician CRUD :: Historical ticket assignments available after deactivation - Found 1 historical assignments for deactivated technician.
+[PASS] Ticket CRUD :: Ticket hard-delete prevention - Hard delete blocked by trigger: RaiseException
+[PASS] Ticket CRUD :: Ticket soft-deletion - Ticket cb7ff481-41c8-4fa8-a160-0b20149aecf8 soft-deleted with timestamp.
+[PASS] Multi-Center :: Multi-service-centre creation - Created secondary service centre 0ff4e53a-4dad-48e2-8c7f-a2fdf1125a88 (NORTH).
+[PASS] Multi-Center :: Cross-centre assignment authorization - Cross-centre authorization enforced: RaiseException
+[PASS] Transaction Consistency :: Transaction rollback consistency - Transaction rolled back cleanly without orphaned rows.
+Stopping PostgreSQL 16 on port 5433...
+
+================================================================================
+STARTING VALIDATION RUN FOR POSTGRESQL 15
+================================================================================
+
+--- Setting up disposable PostgreSQL 15 cluster on port 5434 ---
+Data directory: /var/folders/wg/f461shgj7f3c4q7dwc1sz2dr0000gn/T/pg_disp_631_3174_1795382246_52kjvnnp/pg15_data
+PostgreSQL 15 is running and ready on port 5434 (socket in /var/folders/wg/f461shgj7f3c4q7dwc1sz2dr0000gn/T/pg_disp_631_3174_1795382246_52kjvnnp).
+
+[EXEC] Installing schema on PostgreSQL 15 (Port 5434)...
+[PASS] PostgreSQL 15 :: Clean Schema Installation (PG15) - Successfully installed Revision 6.3.1 schema on PG15.
+
+[EXEC] Verifying object counts on PostgreSQL 15...
+[PASS] PostgreSQL 15 :: Object Verification & Counts (PG15) - Tables: 44, Views: 3, Funcs: 89, Triggers: 85, Indexes: 149, FKs: 91
+
+[EXEC] Executing Phase 1 validation tests on PostgreSQL 15...
+[PASS] Lookup Tables :: Statuses seed data & backend UUID stability - All 9 stable Status UUIDs confirmed.
+[PASS] Lookup Tables :: Roles seed data & active status - All 4 core roles active and verified.
+[PASS] Lookup Tables :: Groups seed data & active status - All 4 employee work groups verified.
+[PASS] Lookup Tables :: Priorities seed data & active status - All 4 ticket priorities verified.
+[PASS] Lookup Tables :: Lookup active/inactive toggle - Successfully deactivated and reactivated lookup record.
+[PASS] Lookup Tables :: Lookup deletion protection (RESTRICT) - Protected from deletion via RESTRICT constraint: ForeignKeyViolation
+[PASS] Customer CRUD :: Customer creation via Customers view - Customer 62633975-71bc-41d4-b691-d0750f73a44b created with normalized contacts.
+[PASS] Customer CRUD :: Walk-in customer creation (null email) - Walk-in customer 5fddf7fe-a7a8-4e7e-b9ba-007e79adf5da created with auto +91 prefix.
+[PASS] Customer CRUD :: Customer retrieval and search - Retrieved customer 62633975-71bc-41d4-b691-d0750f73a44b by ID and search query.
+[PASS] Customer CRUD :: Customer updates via Customers view - Customer details updated successfully.
+[PASS] Customer CRUD :: Customer phone uniqueness enforcement - Correctly blocked duplicate phone: UniqueViolation
+[PASS] Customer CRUD :: Customer phone format bypass prevention - Correctly normalized and blocked duplicate formatted phone: UniqueViolation
+[PASS] Customer CRUD :: Customer soft-deletion via view - Customer 5fddf7fe-a7a8-4e7e-b9ba-007e79adf5da soft-deleted with DeletedAt timestamp.
+[PASS] Customer CRUD :: Customer hard-delete prevention - Hard delete blocked by trigger: RaiseException
+[PASS] Bicycle CRUD :: Bicycle creation with QrToken - Cycle 5f00a017-829a-42b2-92ba-fb34cbd56dc1 created with QrToken 81a05b47-e911-458e-b0c1-bda8dacd3a52.
+[PASS] Bicycle CRUD :: Bicycle retrieval by ID and QrToken - Retrieved bicycle via direct ID and secure QrToken.
+[PASS] Bicycle CRUD :: Bicycle updates - Bicycle metadata updated successfully.
+[PASS] Bicycle CRUD :: Bicycle listing & search - Found 1 active bicycles joined with customer details.
+[PASS] Bicycle CRUD :: Bicycle serial uppercase uniqueness - Correctly blocked duplicate serial case-insensitively: UniqueViolation
+[PASS] Bicycle CRUD :: Bicycle ownership history tracking - Recorded bicycle ownership transfer 059c1980-750b-4525-97cd-d58c52ca0281.
+[PASS] Bicycle CRUD :: Bicycle soft-deletion - Bicycle dde5f50e-36b1-49f0-90da-d8607a2d5150 soft-deleted with timestamp.
+[PASS] Bicycle CRUD :: Bicycle hard-deletion prevention - Hard delete blocked by trigger: RaiseException
+[PASS] Technician CRUD :: Technician creation via Technicians view - Technician 372addf0-aabe-43b6-a694-5a8171999331 (Mahesh Gowda) auto-provisioned staff, role, profile, and center.
+[PASS] Technician CRUD :: Technician details retrieval - Retrieved technician profile for Mahesh Gowda.
+[PASS] Technician CRUD :: Technician updates via Technicians view - Updated technician title and normalized phone.
+[PASS] Technician CRUD :: Technician listing & search - Found 1 active technicians.
+[PASS] Technician CRUD :: Technician deactivation via IsActive - Technician 372addf0-aabe-43b6-a694-5a8171999331 deactivated (IsActive=FALSE).
+[PASS] Technician CRUD :: Inactive technician assignment prevention - Correctly blocked inactive technician assignment: RaiseException
+[PASS] Appointment Sync & Timezone :: Appointment creation with date/time in Asia/Kolkata - Stored local 10:30:00 -> ScheduledAt 2026-11-25 10:30:00+05:30 (Kolkata local matches exactly).
+[PASS] Appointment Sync & Timezone :: Appointment date update & ScheduledAt resynchronization - Updated date to 2026-11-26, ScheduledAt correctly updated to 2026-11-26 10:30:00+05:30 without stale values.
+[PASS] Appointment Sync & Timezone :: Appointment time update & ScheduledAt resynchronization - Updated time to 14:30:00, ScheduledAt correctly updated to 2026-11-26 14:30:00+05:30.
+[PASS] Appointment Sync & Timezone :: ScheduledAt update & local Date/Time synchronization - ScheduledAt set to UTC; local Date=2026-11-30, Time=12:00:00 in Kolkata.
+[PASS] Appointment Sync & Timezone :: Conflicting input source-of-truth precedence - Local Date/Time (2026-12-05 09:00) took precedence; ScheduledAt synchronized to 2026-12-05 09:00:00+05:30.
+[PASS] Appointment Sync & Timezone :: Non-UTC service centre timezone (America/New_York) - 10:30:00 in America/New_York converted correctly to 2026-11-25 21:00:00+05:30 (local 10:30 preserved).
+[PASS] Appointment Sync & Timezone :: Invalid service centre timezone rejection - Invalid timezone explicitly rejected: RaiseException
+[PASS] Appointment Booking :: Appointment booking without cycle - Appointment 58125364-6414-4e5f-bff8-8349a5aa8ace booked successfully with NULL CycleId.
+[PASS] Appointment Booking :: Appointment cycle ownership validation - Cycle ownership enforced: RaiseException
+[PASS] Appointment Booking :: Appointment history initial log - Initial booking logged in history (OldStatus=NULL, NewStatus=Booked).
+[PASS] Appointment Booking :: Appointment status transition logging - Status change logged: Booked -> Confirmed.
+[PASS] Appointment Booking :: Appointment history immutability - History records protected by trigger: RaiseException
+[PASS] Appointment Booking :: Appointment hard-delete prevention - Hard delete blocked by trigger: RaiseException
+[PASS] Appointment Booking :: Appointment soft-delete - Appointment 58125364-6414-4e5f-bff8-8349a5aa8ace soft-deleted with timestamp.
+[PASS] Ticket & Appointment Link :: Ticket creation linked to appointment - Ticket 6e5efbaa-0798-4dd5-b021-5e4e39188fa8 linked to appointment a3be0318-d04d-43ae-b8cf-70dfa56d89a5.
+[PASS] Ticket & Appointment Link :: Bidirectional ticket synchronization - Appointments.TicketId auto-synced to 6e5efbaa-0798-4dd5-b021-5e4e39188fa8 and status transitioned to TicketCreated.
+[PASS] Ticket & Appointment Link :: Duplicate ticket creation prevention (sequential) - Correctly blocked duplicate ticket creation: UniqueViolation
+[PASS] Ticket & Appointment Link :: Concurrent duplicate ticket prevention - Concurrency serialized: Exactly 1 thread succeeded (3802d0b7-3616-40c9-834a-0238ad9fa504), 1 failed (UniqueViolation). Relational state intact.
+[PASS] Dashboard Analytics :: Dashboard total appointments count - Total active appointments: 3.
+[PASS] Dashboard Analytics :: Dashboard appointments with tickets - Appointments with tickets created: 2.
+[PASS] Dashboard Analytics :: Dashboard appointments without tickets - Appointments without tickets: 2.
+[PASS] Dashboard Analytics :: AppointmentDashboardView details projection - Dashboard view verified: Customer=Aarav K. Patel, Model=Domane AL 2, HasTicket=True, Status=New, TimeZone=Asia/Kolkata.
+[PASS] Ticket CRUD :: Primary assignee synchronization - Ticket primary assignee synced to TicketAssignments (LeadMechanic: 372addf0-aabe-43b6-a694-5a8171999331).
+[PASS] Ticket CRUD :: Ticket status transition logging - Ticket transition logged in TicketStatusHistory.
+[PASS] Ticket CRUD :: Ticket notes CRUD - Created and retrieved ticket note 2bd5edcf-9a4b-4d51-b297-a96800b4338a.
+[PASS] Ticket CRUD :: Ticket status history immutability - Tampering blocked by trigger: RaiseException
+[PASS] Ticket CRUD :: Ticket cancellation actor context requirement - Actor context enforced: RaiseException
+[PASS] Ticket CRUD :: Admin ticket cancellation with reason - Ticket cancelled by admin 98e8cc9e-a0e0-4322-93fb-3883a2802492 with reason and timestamp.
+[PASS] Ticket CRUD :: Reopening cancelled ticket blocked - Reopening prevented: RaiseException
+[PASS] Technician CRUD :: Historical ticket assignments available after deactivation - Found 1 historical assignments for deactivated technician.
+[PASS] Ticket CRUD :: Ticket hard-delete prevention - Hard delete blocked by trigger: RaiseException
+[PASS] Ticket CRUD :: Ticket soft-deletion - Ticket 6e5efbaa-0798-4dd5-b021-5e4e39188fa8 soft-deleted with timestamp.
+[PASS] Multi-Center :: Multi-service-centre creation - Created secondary service centre d970ae54-8ab5-42b0-a965-99a6c0e4c135 (NORTH).
+[PASS] Multi-Center :: Cross-centre assignment authorization - Cross-centre authorization enforced: RaiseException
+[PASS] Transaction Consistency :: Transaction rollback consistency - Transaction rolled back cleanly without orphaned rows.
+Stopping PostgreSQL 15 on port 5434...
+Cleaned up verified disposable test directory: /var/folders/wg/f461shgj7f3c4q7dwc1sz2dr0000gn/T/pg_disp_631_3174_1795382246_52kjvnnp
+
+================================================================================
+FINAL TEST EXECUTION SUMMARY:
+================================================================================
+Total Tests Executed: 133
+Passed:               133
+Failed:               0
+Pass Rate:             100.00%
+
+ALL REVISION 6.3.1 VALIDATION TESTS PASSED SUCCESSFULLY ON POSTGRESQL 16 AND 15!

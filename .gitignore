@@ -432,9 +432,6 @@ FodyWeavers.xsd
 .DS_Store
 **/.DS_Store
 *.log
-docs/audit-reports/logs/
-!docs/release/
-!docs/release/**
 *.bak
 *.dump
 *.pgdump
