@@ -427,6 +427,20 @@ FodyWeavers.xsd
 *.msix
 *.msm
 *.msp
-api-error-response-analysis.md
-docs
-dbcreation
+
+# Phase 07 Repository Hygiene
+.DS_Store
+**/.DS_Store
+*.log
+docs/audit-reports/logs/
+*.bak
+*.dump
+*.pgdump
+secrets.json
+*connection*.txt
+e2e_accounts*.json
+.env
+.env.*
+!.env.example
+tmp/
+scratch/
