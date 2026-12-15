@@ -14,7 +14,7 @@ using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// FastEndpoints + Swagger
+// FastEndpoints + Swagger (Swagger middleware enabled in Development/Testing only)
 builder.Services
     .AddFastEndpoints()
     .SwaggerDocument();
@@ -296,6 +296,23 @@ app.UseStatusCodePages(async statusCodeContext =>
     var error = ApiErrorFactory.Create(httpContext, statusCode, code, message);
     await ApiErrorFactory.WriteAsync(httpContext, error, httpContext.RequestAborted);
 });
+
+var isDevOrTest = app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing");
+
+if (!isDevOrTest)
+{
+    app.Use(async (context, next) =>
+    {
+        if (context.Request.Path.StartsWithSegments("/api/test", StringComparison.OrdinalIgnoreCase))
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+
+        await next(context);
+    });
+}
+
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
@@ -305,7 +322,13 @@ app.UseFastEndpoints(c =>
     c.Errors.ResponseBuilder = (failures, ctx, statusCode) =>
         ApiErrorFactory.FromValidationFailures(ctx, failures, statusCode);
 });
-app.UseSwaggerGen();
+
+if (isDevOrTest)
+{
+    app.UseSwaggerGen();
+}
+
+app.MapGet("/health", () => Results.Ok(new { status = "healthy" })).AllowAnonymous();
 
 app.Run();
 
