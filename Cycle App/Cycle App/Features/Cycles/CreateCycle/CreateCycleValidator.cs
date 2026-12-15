@@ -1,4 +1,4 @@
-﻿using Cycle_App.Features.Cycles.CreateCycle;
+using Cycle_App.Features.Cycles.CreateCycle;
 using CycleMaintenance.Features.Cycles;
 using FastEndpoints;
 using FluentValidation;

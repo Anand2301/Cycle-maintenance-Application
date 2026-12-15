@@ -1,4 +1,4 @@
-﻿namespace Cycle_App.Features.Cycles.CreateCycle;
+namespace Cycle_App.Features.Cycles.CreateCycle;
 
 public class CreateCycleRequest
 {

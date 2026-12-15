@@ -1,4 +1,4 @@
-﻿namespace Cycle_App.Features.Customers.CreateCustomer;
+namespace Cycle_App.Features.Customers.CreateCustomer;
 
 public class CreateCustomerResponse
 {

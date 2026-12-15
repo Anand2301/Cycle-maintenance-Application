@@ -1,4 +1,4 @@
-﻿namespace Cycle_App.Features.Cycles.GetCycleServiceInfo;
+namespace Cycle_App.Features.Cycles.GetCycleServiceInfo;
 
 public class GetCycleServiceInfoResponse
 {
