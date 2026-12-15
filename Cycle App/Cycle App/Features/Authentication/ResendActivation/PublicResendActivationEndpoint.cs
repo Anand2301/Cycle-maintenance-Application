@@ -1,5 +1,6 @@
 using Cycle_App.Common.Errors;
 using Cycle_App.Data;
+using CycleMaintenance.Features.Users;
 using CycleMaintenance.Services.Authentication;
 using CycleMaintenance.Services.Email;
 using Dapper;
@@ -106,9 +107,7 @@ public class PublicResendActivationEndpoint : Endpoint<PublicResendActivationReq
                 new CommandDefinition(lockUserSql, new { req.Email }, transaction: transaction, cancellationToken: ct));
 
             if (user is not null &&
-                !user.IsActive &&
-                !user.DeletedAt.HasValue &&
-                user.TokenVersion == 1 &&
+                UserLifecycleHelper.IsPendingActivation(user.IsActive, user.DeletedAt, user.TokenVersion) &&
                 !string.IsNullOrWhiteSpace(user.Email))
             {
                 var policyCheck = await ActivationRecoveryHelper.CheckIssuancePolicyAsync(

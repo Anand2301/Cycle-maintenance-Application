@@ -19,6 +19,14 @@ internal static class UserLifecycleHelper
     // Fixed advisory lock key to serialize competing Admin role/deactivation checks.
     private const long AdminGuardAdvisoryLockKey = 7303201;
 
+    /// <summary>
+    /// Centralized lifecycle predicate distinguishing pending onboarding accounts
+    /// (inactive, non-deleted, never activated/deactivated: TokenVersion == 1)
+    /// from administratively deactivated accounts (TokenVersion &gt;= 2).
+    /// </summary>
+    public static bool IsPendingActivation(bool isActive, DateTime? deletedAt, int tokenVersion) =>
+        !isActive && !deletedAt.HasValue && tokenVersion == 1;
+
     public static async Task AcquireAdminMutationLockAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,

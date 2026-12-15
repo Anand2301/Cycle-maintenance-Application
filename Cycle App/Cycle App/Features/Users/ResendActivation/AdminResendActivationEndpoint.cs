@@ -1,5 +1,6 @@
 using Cycle_App.Common.Errors;
 using Cycle_App.Data;
+using CycleMaintenance.Features.Users;
 using CycleMaintenance.Services.Authentication;
 using CycleMaintenance.Services.Email;
 using Dapper;
@@ -112,7 +113,7 @@ public class AdminResendActivationEndpoint : EndpointWithoutRequest<AdminResendA
                 return;
             }
 
-            if (user.DeletedAt.HasValue || (!user.IsActive && user.TokenVersion != 1))
+            if (user.DeletedAt.HasValue || (!user.IsActive && !UserLifecycleHelper.IsPendingActivation(user.IsActive, user.DeletedAt, user.TokenVersion)))
             {
                 await transaction.RollbackAsync(ct);
                 await this.SendErrorAsync(

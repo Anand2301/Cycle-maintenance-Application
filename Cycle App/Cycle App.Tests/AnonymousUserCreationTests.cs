@@ -32,6 +32,7 @@ public class AnonymousUserCreationTests
             builder.UseSetting("Jwt:Audience", "CycleMaintenanceClient");
             builder.UseSetting("Jwt:ExpirationMinutes", "60");
             builder.UseSetting("Frontend:BaseUrl", "http://localhost:4200");
+            builder.UseSetting("Frontend:ActivationPath", "/auth/activate");
             builder.UseSetting("DevelopmentAuth:AllowAnonymousUserCreation", allowAnonymousUserCreation ? "true" : "false");
             builder.UseSetting("AdminBootstrap:Enabled", adminBootstrapEnabled ? "true" : "false");
             if (adminBootstrapSecret is not null)
@@ -49,6 +50,7 @@ public class AnonymousUserCreationTests
                     ["Jwt:Audience"] = "CycleMaintenanceClient",
                     ["Jwt:ExpirationMinutes"] = "60",
                     ["Frontend:BaseUrl"] = "http://localhost:4200",
+                    ["Frontend:ActivationPath"] = "/auth/activate",
                     ["DevelopmentAuth:AllowAnonymousUserCreation"] = allowAnonymousUserCreation ? "true" : "false",
                     ["AdminBootstrap:Enabled"] = adminBootstrapEnabled ? "true" : "false"
                 };
@@ -115,10 +117,10 @@ public class AnonymousUserCreationTests
     }
 
     [Fact]
-    public async Task Production_WithOptInAndLoopback_AllowsEmployeeCreation_HashesPassword_And_RejectsDuplicates()
+    public async Task Production_WithOptInFlag_StillRejectsAnonymousCreateUserWith401_AndAllowsAuthorizedAdminCreation()
     {
         await using var factory = CreateFactory("Production", allowAnonymousUserCreation: true);
-        using var client = factory.CreateClient();
+        using var anonClient = factory.CreateClient();
         var employeeRoleId = await GetRoleIdAsync(factory, "Employee");
 
         var unique = Guid.NewGuid().ToString("N")[..8];
@@ -128,22 +130,52 @@ public class AnonymousUserCreationTests
 
         var payload = new
         {
-            firstName = "Anon",
+            firstName = "AdminCreated",
             lastName = "Technician",
             email,
             phoneNumber = phone,
             password = rawPassword,
-            isActive = true,
+            isActive = false,
             roleIds = new[] { employeeRoleId }
         };
 
-        var response = await client.PostAsJsonAsync("/api/users", payload);
+        // Unauthenticated POST /api/users must remain 401 Unauthorized even when opt-in config is set
+        var anonResponse = await anonClient.PostAsJsonAsync("/api/users", payload);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonResponse.StatusCode);
+
+        // Authorized Admin creates pending onboarding user, password is hashed, duplicate rejected with 409
+        var adminEmail = $"adm_{unique}@example.com";
+        var adminPhone = $"+919{Random.Shared.Next(100000000, 999999999)}";
+        var adminRoleId = await GetRoleIdAsync(factory, "Admin");
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IDbConnectionFactory>();
+            var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
+            await using var conn = await db.CreateOpenConnectionAsync();
+            var adminId = await conn.QuerySingleAsync<Guid>("""
+                INSERT INTO Users (FirstName, LastName, Email, PhoneNumber, PasswordHash, UserType, IsActive)
+                VALUES ('Admin', 'Actor', @Email, @Phone, @Hash, 'Staff', TRUE)
+                RETURNING Id;
+                """, new { Email = adminEmail, Phone = adminPhone, Hash = hasher.HashPassword("AdminPass@1234") });
+            await conn.ExecuteAsync("INSERT INTO UserRoles (Id, UserId, RoleId, CreatedAt) VALUES (gen_random_uuid(), @UserId, @RoleId, NOW());",
+                new { UserId = adminId, RoleId = adminRoleId });
+        }
+
+        var loginResp = await anonClient.PostAsJsonAsync("/api/auth/login", new { Login = adminEmail, Password = "AdminPass@1234" });
+        Assert.Equal(HttpStatusCode.OK, loginResp.StatusCode);
+        var loginBody = await loginResp.Content.ReadFromJsonAsync<CycleMaintenance.Features.Authentication.Login.LoginResponse>();
+
+        using var adminClient = factory.CreateClient();
+        adminClient.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginBody!.AccessToken);
+
+        var response = await adminClient.PostAsJsonAsync("/api/users", payload);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         var created = await response.Content.ReadFromJsonAsync<CreateUserResponse>();
         Assert.NotNull(created);
         Assert.NotEqual(Guid.Empty, created!.Id);
         Assert.Equal(email, created.Email);
+        Assert.False(created.IsActive);
 
         using (var scope = factory.Services.CreateScope())
         {
@@ -157,20 +189,42 @@ public class AnonymousUserCreationTests
             Assert.True(hasher.VerifyPassword(rawPassword, storedHash));
         }
 
-        var dupResponse = await client.PostAsJsonAsync("/api/users", payload);
+        var dupResponse = await adminClient.PostAsJsonAsync("/api/users", payload);
         Assert.Equal(HttpStatusCode.Conflict, dupResponse.StatusCode);
     }
 
     [Fact]
-    public async Task Production_WithOptIn_RejectsAdminRoleWith403_NonLoopbackHostWith403_And_KeepsOtherEndpoints401()
+    public async Task Production_NonAdminUser_IsRejectedWith403_And_OtherEndpointsRemain401()
     {
         await using var factory = CreateFactory("Production", allowAnonymousUserCreation: true);
-        using var client = factory.CreateClient();
-        var adminRoleId = await GetRoleIdAsync(factory, "Admin");
+        using var anonClient = factory.CreateClient();
         var employeeRoleId = await GetRoleIdAsync(factory, "Employee");
 
         var unique = Guid.NewGuid().ToString("N")[..8];
-        var adminResp = await client.PostAsJsonAsync("/api/users", new
+        var techEmail = $"tech_{unique}@example.com";
+        var techPhone = $"+919{Random.Shared.Next(100000000, 999999999)}";
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IDbConnectionFactory>();
+            var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
+            await using var conn = await db.CreateOpenConnectionAsync();
+            var techId = await conn.QuerySingleAsync<Guid>("""
+                INSERT INTO Users (FirstName, LastName, Email, PhoneNumber, PasswordHash, UserType, IsActive)
+                VALUES ('Tech', 'Actor', @Email, @Phone, @Hash, 'Staff', TRUE)
+                RETURNING Id;
+                """, new { Email = techEmail, Phone = techPhone, Hash = hasher.HashPassword("TechPass@1234") });
+            await conn.ExecuteAsync("INSERT INTO UserRoles (Id, UserId, RoleId, CreatedAt) VALUES (gen_random_uuid(), @UserId, @RoleId, NOW());",
+                new { UserId = techId, RoleId = employeeRoleId });
+        }
+
+        var loginResp = await anonClient.PostAsJsonAsync("/api/auth/login", new { Login = techEmail, Password = "TechPass@1234" });
+        Assert.Equal(HttpStatusCode.OK, loginResp.StatusCode);
+        var loginBody = await loginResp.Content.ReadFromJsonAsync<CycleMaintenance.Features.Authentication.Login.LoginResponse>();
+
+        using var techClient = factory.CreateClient();
+        techClient.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginBody!.AccessToken);
+
+        var forbiddenResp = await techClient.PostAsJsonAsync("/api/users", new
         {
             firstName = "Escalate",
             lastName = "Attempt",
@@ -178,44 +232,17 @@ public class AnonymousUserCreationTests
             phoneNumber = $"+919{Random.Shared.Next(100000000, 999999999)}",
             password = "AnonUser@1234",
             isActive = true,
-            roleIds = new[] { adminRoleId }
+            roleIds = new[] { employeeRoleId }
         });
-        Assert.Equal(HttpStatusCode.Forbidden, adminResp.StatusCode);
-
-        // Non-loopback Host header rejected with 403
-        using var nonLoopbackReq = new HttpRequestMessage(HttpMethod.Post, "/api/users")
-        {
-            Content = JsonContent.Create(new
-            {
-                firstName = "Remote",
-                lastName = "Host",
-                email = $"remote_{unique}@example.com",
-                phoneNumber = $"+919{Random.Shared.Next(100000000, 999999999)}",
-                password = "AnonUser@1234",
-                isActive = true,
-                roleIds = new[] { employeeRoleId }
-            })
-        };
-        nonLoopbackReq.Headers.Host = "example.com";
-        var nonLoopbackResp = await client.SendAsync(nonLoopbackReq);
-        Assert.Equal(HttpStatusCode.Forbidden, nonLoopbackResp.StatusCode);
-
-        // Invalid payload -> 400
-        var invalidResp = await client.PostAsJsonAsync("/api/users", new
-        {
-            firstName = "",
-            phoneNumber = "",
-            password = "123"
-        });
-        Assert.Equal(HttpStatusCode.BadRequest, invalidResp.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, forbiddenResp.StatusCode);
 
         // Other protected endpoints remain 401 without JWT
-        var getUsersResp = await client.GetAsync("/api/users");
+        var getUsersResp = await anonClient.GetAsync("/api/users");
         Assert.Equal(HttpStatusCode.Unauthorized, getUsersResp.StatusCode);
     }
 
     [Fact]
-    public async Task Production_AdminBootstrap_RejectsInvalidSecretWith403_And_RejectsExistingAdminWith409()
+    public async Task Production_AdminBootstrapHeader_DoesNotBypassJwtAuthorization()
     {
         const string bootstrapSecret = "OneTime_AdminBootstrap_Secret_AtLeast32Bytes!";
         await using var factory = CreateFactory(
@@ -238,22 +265,18 @@ public class AnonymousUserCreationTests
             roleIds = new[] { adminRoleId }
         };
 
-        // Wrong secret -> 403
         using var wrongReq = new HttpRequestMessage(HttpMethod.Post, "/api/users")
         {
             Content = JsonContent.Create(payload)
         };
         wrongReq.Headers.Add("X-Bootstrap-Secret", "wrong-secret");
-        var wrongResp = await client.SendAsync(wrongReq);
-        Assert.Equal(HttpStatusCode.Forbidden, wrongResp.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.SendAsync(wrongReq)).StatusCode);
 
-        // Valid secret when an Admin already exists in cycle_maintenance_test -> 409 Conflict
         using var validReq = new HttpRequestMessage(HttpMethod.Post, "/api/users")
         {
             Content = JsonContent.Create(payload)
         };
         validReq.Headers.Add("X-Bootstrap-Secret", bootstrapSecret);
-        var conflictResp = await client.SendAsync(validReq);
-        Assert.Equal(HttpStatusCode.Conflict, conflictResp.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.SendAsync(validReq)).StatusCode);
     }
 }

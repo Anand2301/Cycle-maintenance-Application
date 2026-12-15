@@ -52,7 +52,7 @@ public class UpdateUserEndpoint
         try
         {
             const string lockUserSql = """
-                SELECT Id, IsActive
+                SELECT Id, IsActive, TokenVersion
                 FROM Users
                 WHERE Id = @Id
                   AND DeletedAt IS NULL
@@ -72,6 +72,20 @@ public class UpdateUserEndpoint
                     "id",
                     ErrorCodes.UserNotFound,
                     "User not found.",
+                    ct);
+                return;
+            }
+
+            if (UserLifecycleHelper.IsPendingActivation(existingUser.IsActive, null, existingUser.TokenVersion) && req.IsActive)
+            {
+                await transaction.RollbackAsync(ct);
+                await this.SendErrorAsync(
+                    StatusCodes.Status409Conflict,
+                    ErrorCodes.Conflict,
+                    "Pending activation accounts cannot be activated directly. Complete onboarding via the activation link or resend activation.",
+                    "isActive",
+                    ErrorCodes.Conflict,
+                    "Pending activation accounts cannot be activated directly.",
                     ct);
                 return;
             }
@@ -217,7 +231,9 @@ public class UpdateUserEndpoint
                     .SetEquals(newRoleNames);
             var activeStatusChanged = existingUser.IsActive != req.IsActive;
 
-            var incrementTokenVersion = activeStatusChanged || rolesChanged;
+            // Only increment TokenVersion on active-status transitions or role changes for active users;
+            // pending/inactive users cannot hold valid JWTs, so permitted edits keep their lifecycle state intact.
+            var incrementTokenVersion = activeStatusChanged || (existingUser.IsActive && rolesChanged);
 
             const string updateUserSql = """
                 UPDATE Users
@@ -257,9 +273,9 @@ public class UpdateUserEndpoint
                     transaction: transaction,
                     cancellationToken: ct));
 
-            if (!req.IsActive)
+            if (activeStatusChanged && !req.IsActive)
             {
-                // Reversible deactivation: revoke unused tokens; preserve relationships unless explicitly edited.
+                // Reversible deactivation from Active: revoke unused tokens; preserve relationships unless explicitly edited.
                 await connection.ExecuteAsync(
                     new CommandDefinition(
                         "UPDATE UserTokens SET UsedAt = NOW() WHERE UserId = @UserId AND UsedAt IS NULL;",
@@ -358,5 +374,6 @@ public class UpdateUserEndpoint
     {
         public Guid Id { get; set; }
         public bool IsActive { get; set; }
+        public int TokenVersion { get; set; }
     }
 }

@@ -8,6 +8,7 @@ public class GetUserResponse
     public string Email { get; set; } = string.Empty;
     public string? PhoneNumber { get; set; }
     public bool IsActive { get; set; }
+    public bool IsPendingActivation { get; set; }
     public DateTime CreatedAt { get; set; }
 
     public List<RoleResponse> Roles { get; set; } = new();

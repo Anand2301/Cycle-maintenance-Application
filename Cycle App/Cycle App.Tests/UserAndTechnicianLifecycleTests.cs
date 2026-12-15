@@ -1095,7 +1095,7 @@ public class UserAndTechnicianLifecycleTests : IClassFixture<ApiIntegrationTests
             Assert.Equal(new[] { "TEST_SECONDARY" }, scCodes);
         }
 
-        // Explicit role edit while inactive applies validated roles and increments TokenVersion
+        // Explicit role edit while inactive applies validated roles without unnecessary TokenVersion increment
         var roleEditResp = await client.PutAsJsonAsync($"/api/users/{targetId}", new
         {
             FirstName = "InactiveEdited",
@@ -1113,7 +1113,7 @@ public class UserAndTechnicianLifecycleTests : IClassFixture<ApiIntegrationTests
             var newVersion = await conn.QuerySingleAsync<int>(
                 "SELECT TokenVersion FROM Users WHERE Id = @Id;",
                 new { Id = targetId });
-            Assert.Equal(versionAfterFirstDeactivate + 1, newVersion);
+            Assert.Equal(versionAfterFirstDeactivate, newVersion);
         }
     }
 
@@ -1232,6 +1232,99 @@ public class UserAndTechnicianLifecycleTests : IClassFixture<ApiIntegrationTests
             AssigneeId = techId
         });
         Assert.Equal(HttpStatusCode.BadRequest, createTicketResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task PendingOnboardingUser_ExposesIsPendingActivationWithoutTokenVersion_PreservesPendingAcrossEdits_AndBlocksPutBypass()
+    {
+        using var client = _factory.CreateClient();
+        var (_, _, adminToken) = await CreateAndLoginUserAsync(client, "Admin");
+        var (activeId, _, _) = await CreateAndLoginUserAsync(client, "Employee");
+        var (deactivatedId, deactivatedEmail, _) = await CreateAndLoginUserAsync(client, "Employee");
+
+        Guid techRoleId;
+        Guid employeeRoleId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IDbConnectionFactory>();
+            await using var conn = await db.CreateOpenConnectionAsync();
+            techRoleId = await conn.QuerySingleAsync<Guid>("SELECT Id FROM Roles WHERE Name = 'Technician';");
+            employeeRoleId = await conn.QuerySingleAsync<Guid>("SELECT Id FROM Roles WHERE Name = 'Employee';");
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+
+        var pendingEmail = $"pending_{Guid.NewGuid():N}@example.com";
+        var pendingPhone = $"+919{Random.Shared.Next(100000000, 999999999)}";
+        Guid pendingId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IDbConnectionFactory>();
+            var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
+            await using var conn = await db.CreateOpenConnectionAsync();
+            pendingId = await conn.QuerySingleAsync<Guid>("""
+                INSERT INTO Users (FirstName, LastName, Email, PhoneNumber, PasswordHash, UserType, IsActive, DeletedAt)
+                VALUES ('PendingUser', 'Onboarding', @Email, @Phone, @Hash, 'Staff', FALSE, NULL)
+                RETURNING Id;
+                """, new { Email = pendingEmail, Phone = pendingPhone, Hash = hasher.HashPassword("Password123!") });
+            await conn.ExecuteAsync("""
+                INSERT INTO UserRoles (Id, UserId, RoleId, CreatedAt)
+                VALUES (gen_random_uuid(), @UserId, @RoleId, NOW());
+                """, new { UserId = pendingId, RoleId = employeeRoleId });
+        }
+
+        // Administratively deactivate one user
+        var deactivatedPhone = $"+919{Random.Shared.Next(100000000, 999999999)}";
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync($"/api/users/{deactivatedId}", new
+        {
+            FirstName = "AdminDeactivated",
+            Email = deactivatedEmail,
+            PhoneNumber = deactivatedPhone,
+            IsActive = false
+        })).StatusCode);
+
+        // Verify GET /api/users raw JSON exposes isPendingActivation accurately and never exposes tokenVersion
+        var rawJson = await client.GetStringAsync("/api/users");
+        Assert.DoesNotContain("tokenVersion", rawJson, StringComparison.OrdinalIgnoreCase);
+
+        var users = await client.GetFromJsonAsync<List<GetUserResponse>>("/api/users");
+        var pendingDto = Assert.Single(users!, u => u.Id == pendingId);
+        var activeDto = Assert.Single(users!, u => u.Id == activeId);
+        var deactivatedDto = Assert.Single(users!, u => u.Id == deactivatedId);
+
+        Assert.False(pendingDto.IsActive);
+        Assert.True(pendingDto.IsPendingActivation);
+
+        Assert.True(activeDto.IsActive);
+        Assert.False(activeDto.IsPendingActivation);
+
+        Assert.False(deactivatedDto.IsActive);
+        Assert.False(deactivatedDto.IsPendingActivation);
+
+        // Permitted profile + role edit while pending must keep IsPendingActivation = true and TokenVersion = 1
+        var editPendingResp = await client.PutAsJsonAsync($"/api/users/{pendingId}", new
+        {
+            FirstName = "PendingEdited",
+            Email = pendingEmail,
+            PhoneNumber = pendingPhone,
+            IsActive = false,
+            RoleIds = new[] { techRoleId }
+        });
+        Assert.Equal(HttpStatusCode.OK, editPendingResp.StatusCode);
+
+        var usersAfterEdit = await client.GetFromJsonAsync<List<GetUserResponse>>("/api/users");
+        var pendingAfterEdit = Assert.Single(usersAfterEdit!, u => u.Id == pendingId);
+        Assert.True(pendingAfterEdit.IsPendingActivation);
+
+        // Attempting to bypass onboarding via PUT IsActive = true must fail with 409 Conflict
+        var bypassResp = await client.PutAsJsonAsync($"/api/users/{pendingId}", new
+        {
+            FirstName = "PendingBypass",
+            Email = pendingEmail,
+            PhoneNumber = pendingPhone,
+            IsActive = true
+        });
+        Assert.Equal(HttpStatusCode.Conflict, bypassResp.StatusCode);
     }
 
     private sealed record MiscUserDto(Guid Id, string FirstName, string? LastName, string? Email);

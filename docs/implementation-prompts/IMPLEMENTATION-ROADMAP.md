@@ -531,3 +531,74 @@ Include the roadmap update in the final execution report, with its exact path. D
 - Decisions and deviations: Distinguished pending-onboarding accounts from administratively deactivated accounts using `TokenVersion == 1` rather than requiring a schema column or migration; left pre-existing uncommitted `Program.cs`, `launchSettings.json`, and untracked `AnonymousUserCreationTests.cs` untouched.
 - Unresolved risks or blockers: Pre-existing 3 `AnonymousUserCreationTests` failures (`Unauthorized` instead of `OK`/`Forbidden` because `CreateUserEndpoint.cs` requires Admin JWT); existing soft-deleted user record in Neon/dev DB remains untouched pending operator diagnostic and separate approval.
 - Proposed next action: Operator reviews Phase 03.2A changes, decides on `AnonymousUserCreationTests.cs` disposition and optional deleted-user recovery SQL, and approves Git commit.
+
+### Execution Entry — Phase 03.2B (User Lifecycle Frontend Integration)
+- Date and time (with timezone): 2026-12-15T20:42:00+05:30
+- Prompt filename / work package: `docs/implementation-prompts/03.2B-user-lifecycle-frontend-integration.md`
+- Authorized scope: Frontend user lifecycle integration and regression tests in `/Users/shyamsv/Desktop/cycle` against the Phase 03.2A backend contract, plus roadmap documentation. Zero backend code changes, zero schema migrations, zero production/remote writes, and no Git commits or pushes.
+- Outcome: PARTIAL (all in-scope frontend implementation, TypeScript check, production build, and 79/79 Vitest unit tests pass; live interactive browser smoke test against a running backend and `IsPendingActivation` backend capability flag remain pending).
+- Work performed:
+  - Added `UserServiceCenterDto`, `UserResponse.serviceCenters`, and `UpdateUserRequest.serviceCenterIds` / `primaryServiceCenterId` in `src/app/models/api.models.ts`.
+  - Added local `All` / `Active` / `Inactive` status filter (`p-selectbutton` + `filteredUsers` computed signal) in `src/app/pages/technicians/technicians-list.component.ts`, with explicit note that `Inactive` includes pending-activation accounts until the backend exposes a dedicated flag.
+  - Added dedicated **Deactivate** (`PUT /api/users/{id}` with `isActive: false`) and **Reactivate** (`PUT /api/users/{id}` with `isActive: true`) actions and distinct confirmation `<p-dialog>` modals, separate from **Confirm Soft Deletion** (`DELETE /api/users/{id}`), preserving omitted `roleIds`/`groupIds`/`serviceCenterIds` on status-only mutations and guarding self-deactivation/self-deletion in the UI (`isSelfUser`).
+  - Eliminated redundant `GET /api/tickets` calls after user create/update/deactivate/reactivate/delete (`refreshUsersOnly()` / local `syncActiveMiscUsers()`), and excluded inactive staff from `availableStaffCount` and `miscService.users`.
+  - Added 5 regression tests in `src/app/pages/technicians/technicians-list.component.spec.ts`.
+- Files inspected, reused, modified or created:
+  - Frontend modified: `src/app/models/api.models.ts`, `src/app/pages/technicians/technicians-list.component.ts`, `src/app/pages/technicians/technicians-list.component.spec.ts`.
+  - Docs modified: `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
+- Database target and changes (or none): None (frontend Vitest suite uses mocked HTTP/services; zero Neon/local DB writes).
+- Validation commands and actual results:
+  - `PATH="/usr/local/bin:$PATH" npm test -- --watch=false`: `13/13` test files passed, `79/79` tests passed (`0` failed, `0` skipped).
+  - `PATH="/usr/local/bin:$PATH" npx tsc --noEmit`: `0` errors.
+  - `PATH="/usr/local/bin:$PATH" npm run build`: `0` errors (`dist/admin-cy`, `2.78 MB` initial total).
+  - Prior Phase 03.2A backend run (no backend code modified in Phase 03.2B): `94/97` passed (`3` pre-existing `AnonymousUserCreationTests` failures).
+- Evidence/report paths: `docs/implementation-prompts/03.2B-user-lifecycle-frontend-integration.md`, `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
+- Decisions and deviations: Did not invent a client-side `Pending Activation` badge because `GET /api/users` returns only `isActive: boolean` (and `TokenVersion` must not be exposed to the browser).
+- Unresolved risks or blockers: `GET /api/users` lacks a safe `isPendingActivation` boolean (proposed minimal backend extension for approval); live interactive browser smoke test was not executed in this turn.
+- Proposed next action: Operator approves optional `IsPendingActivation` field on `GetUserResponse` (or accepts current `Inactive` filter note) and approves Git commits for frontend/docs changes.
+
+### Execution Entry — Phase 03.2C (User Activation State and Lifecycle Finalization)
+- Date and time (with timezone): 2026-12-15T22:50:00+05:30
+- Prompt filename / work package: `docs/implementation-prompts/03.2C-user-activation-state-and-lifecycle-finalization.md`
+- Authorized scope: Final closure of User & Technician Management lifecycle states (`Pending onboarding`, `Active`, `Administratively inactive`, `Soft-deleted`), backend `IsPendingActivation` contract, `PUT` bypass prevention, resolution of obsolete `AnonymousUserCreationTests`, frontend state/filter/action integration, full automated tests/builds, live isolated browser smoke test, and roadmap closure. Zero production writes, zero schema migrations, and no commits/pushes.
+- Outcome: PASS (all acceptance criteria met: `98/98` backend tests passing, `80/80` frontend tests passing, `0` TS/build errors, and `8/8` live isolated browser smoke-test steps passing with `0` console/network errors).
+- Work performed:
+  - Audited all `TokenVersion` and `UserTokens` transitions; centralized `UserLifecycleHelper.IsPendingActivation(isActive, deletedAt, tokenVersion)` (`!isActive && !deletedAt.HasValue && tokenVersion == 1`).
+  - Added server-computed `IsPendingActivation` to `GetUserResponse` and `GetUserEndpoint` without exposing `TokenVersion`.
+  - Updated `ActivateAccountEndpoint` to increment `TokenVersion` (`1 -> 2`) on activation, and updated `UpdateUserEndpoint` to reject `PUT IsActive = true` on pending accounts with `409 Conflict`, increment `TokenVersion` only on `activeStatusChanged || (existingUser.IsActive && rolesChanged)`, and revoke unused tokens only on `activeStatusChanged && !req.IsActive`.
+  - Reused `UserLifecycleHelper.IsPendingActivation` in `PublicResendActivationEndpoint` and `AdminResendActivationEndpoint`.
+  - Updated 3 obsolete anonymous-creation tests in `AnonymousUserCreationTests.cs` to assert `401 Unauthorized` for unauthenticated requests, `403 Forbidden` for non-Admin requests, and `200 OK` for Admin-authorized creation; added `PendingOnboardingUser_ExposesIsPendingActivationWithoutTokenVersion_PreservesPendingAcrossEdits_AndBlocksPutBypass` in `UserAndTechnicianLifecycleTests.cs`.
+  - Extended `UserResponse` (`isPendingActivation?: boolean`) in `src/app/models/api.models.ts`; updated `src/app/pages/technicians/technicians-list.component.ts` with `All` / `Active` / `Inactive` / `Pending Activation` filters, distinct badges, state-specific actions (`Deactivate` / `Reactivate` / `Resend Activation`), legacy-API compatibility mode, disabled `Active Staff Member` checkbox for pending users in Edit modal, and role-eligible `syncActiveMiscUsers()`; added 2 new tests in `technicians-list.component.spec.ts`.
+  - Executed live browser smoke test at `http://localhost:4200` against isolated `Testing` backend (`http://127.0.0.1:5288`, `cycle_maintenance_test`, disposable `p032c_*` fixtures), then soft-deleted/revoked `p032c_*` fixtures and restored `public/config.json`.
+- Files inspected, reused, modified or created:
+  - Backend: `Cycle App/Cycle App/Features/Users/UserLifecycleHelper.cs`, `Cycle App/Cycle App/Features/Users/Getuser/GetUserResponse.cs`, `Cycle App/Cycle App/Features/Users/Getuser/GetUserEndpoint.cs`, `Cycle App/Cycle App/Features/Users/Updateuser/UpdateUserEndpoint.cs`, `Cycle App/Cycle App/Features/Users/ResendActivation/AdminResendActivationEndpoint.cs`, `Cycle App/Cycle App/Features/Authentication/ActivateAccount/ActivateAccountEndpoint.cs`, `Cycle App/Cycle App/Features/Authentication/ResendActivation/PublicResendActivationEndpoint.cs`, `Cycle App/Cycle App.Tests/AnonymousUserCreationTests.cs`, `Cycle App/Cycle App.Tests/UserAndTechnicianLifecycleTests.cs`.
+  - Frontend: `src/app/models/api.models.ts`, `src/app/pages/technicians/technicians-list.component.ts`, `src/app/pages/technicians/technicians-list.component.spec.ts`.
+  - Docs: `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
+- Database target and changes (or none): Isolated local PostgreSQL `cycle_maintenance_test` (`127.0.0.1:5435`); zero schema changes, zero Neon/production writes.
+- Validation commands and actual results:
+  - Backend: `dotnet build "Cycle App.sln" --no-restore` (`0 Warning(s), 0 Error(s)`); `dotnet test "Cycle App.sln" --no-build --verbosity minimal` (`98 passed, 0 failed, 0 skipped`).
+  - Frontend: `PATH="/usr/local/bin:$PATH" npm test -- --watch=false` (`13/13 files, 80/80 passed`); `PATH="/usr/local/bin:$PATH" npx tsc --noEmit` (`0 errors`); `PATH="/usr/local/bin:$PATH" npm run build` (`0 errors`, `dist/admin-cy` `2.78 MB`).
+  - Live Browser Smoke Test (`http://localhost:4200` -> `http://127.0.0.1:5288`): `8/8` steps passed, `0` console errors, `0` failed requests; filters `0` API calls, deactivate/reactivate `2` API calls (`PUT` + `GET /api/users`), resend `1` API call (`POST 200`).
+- Evidence/report paths: `docs/implementation-prompts/03.2C-user-activation-state-and-lifecycle-finalization.md`, `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
+- Decisions and deviations: Used `TokenVersion == 1` with `ActivateAccountEndpoint` `TokenVersion + 1` and `UpdateUserEndpoint` status/active-role-only increment so all 4 states are reliably distinguished with zero schema migration.
+- Unresolved risks or blockers: None for User & Technician Management (existing production soft-deleted user record remains untouched for separate operator-approved recovery if needed).
+- Proposed next action: Operator reviews diffs and approves separate backend and frontend Git commits.
+- Closure cross-reference: Phases 03.2, 03.2A, 03.2B, and 03.2C User & Technician Management lifecycle requirements are now closed and verified end-to-end.
+
+### Execution Entry — Phase 03.2 Final Closure & Git Checkpoint
+- Date and time (with timezone): 2026-12-15T23:06:00+05:30
+- Prompt filename / work package: Phase 03.2 Final Closure and Git Commit Approval (`03.2`, `03.2A`, `03.2B`, `03.2C`)
+- Authorized scope: Inspect backend and frontend diffs, verify secret-free scope compliance, record final Phase 03.2 closure (including resolution of Phase 03.2A and 03.2B outstanding issues), and create approved local Git commits without pushing or modifying databases.
+- Outcome: PASS (Phase 03.2 User & Technician Management closed; all 3 Phase 03.2A `AnonymousUserCreationTests` failures resolved via security-aligned Admin-only tests `98/98`; Phase 03.2B `IsPendingActivation` backend contract and live browser smoke test `8/8` completed).
+- Work performed:
+  - Verified clean diffs and zero credentials/temporary config in both `feature/phase-03-canonical-backend` and `resetpassword`.
+  - Recorded final Phase 03.2 closure and committed verified Phase 03.2C changes locally in both repositories.
+- Files inspected, reused, modified or created:
+  - Backend committed files: `Cycle App/Cycle App/Features/Users/UserLifecycleHelper.cs`, `Cycle App/Cycle App/Features/Users/Getuser/GetUserResponse.cs`, `Cycle App/Cycle App/Features/Users/Getuser/GetUserEndpoint.cs`, `Cycle App/Cycle App/Features/Users/Updateuser/UpdateUserEndpoint.cs`, `Cycle App/Cycle App/Features/Users/ResendActivation/AdminResendActivationEndpoint.cs`, `Cycle App/Cycle App/Features/Authentication/ActivateAccount/ActivateAccountEndpoint.cs`, `Cycle App/Cycle App/Features/Authentication/ResendActivation/PublicResendActivationEndpoint.cs`, `Cycle App/Cycle App.Tests/AnonymousUserCreationTests.cs`, `Cycle App/Cycle App.Tests/UserAndTechnicianLifecycleTests.cs`, `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
+  - Frontend committed files: `src/app/models/api.models.ts`, `src/app/pages/technicians/technicians-list.component.ts`, `src/app/pages/technicians/technicians-list.component.spec.ts`.
+- Database target and changes (or none): None during closure.
+- Validation commands and actual results: Prior verified Phase 03.2C results: Backend `dotnet build` (`0` errors, `0` warnings), `dotnet test` (`98/98` passed); Frontend `npm test -- --watch=false` (`80/80` passed), `npx tsc --noEmit` (`0` errors), `npm run build` (`0` errors); Live browser smoke test (`8/8` passed).
+- Evidence/report paths: `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
+- Decisions and deviations: Left untracked prompt files (`03.2B-user-lifecycle-frontend-integration.md`, `03.2C-user-activation-state-and-lifecycle-finalization.md`) unstaged unless separately requested; no remote push executed.
+- Unresolved risks or blockers: None for Phase 03.2.
+- Proposed next action: Await operator instruction before resuming or starting subsequent phases.

@@ -169,9 +169,12 @@ public class ActivateAccountEndpoint
                 SET
                     PasswordHash = @PasswordHash,
                     IsActive = TRUE,
+                    TokenVersion = TokenVersion + 1,
                     UpdatedAt = NOW()
                 WHERE Id = @UserId
-                  AND DeletedAt IS NULL;
+                  AND DeletedAt IS NULL
+                  AND IsActive = FALSE
+                  AND TokenVersion = 1;
                 """;
 
             var usersUpdated = await connection.ExecuteAsync(

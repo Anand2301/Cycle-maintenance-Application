@@ -33,6 +33,7 @@ public class GetUserEndpoint
                 COALESCE(Email, '') AS Email,
                 PhoneNumber,
                 IsActive,
+                (NOT IsActive AND DeletedAt IS NULL AND TokenVersion = 1) AS IsPendingActivation,
                 CreatedAt
             FROM Users
             WHERE DeletedAt IS NULL
