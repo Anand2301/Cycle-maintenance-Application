@@ -95,7 +95,7 @@ public class PublicResendActivationEndpoint : Endpoint<PublicResendActivationReq
         try
         {
             const string lockUserSql = """
-                SELECT Id, FirstName, Email, IsActive, DeletedAt
+                SELECT Id, FirstName, Email, IsActive, DeletedAt, TokenVersion
                 FROM Users
                 WHERE LOWER(TRIM(Email)) = LOWER(TRIM(@Email))
                   AND DeletedAt IS NULL
@@ -108,6 +108,7 @@ public class PublicResendActivationEndpoint : Endpoint<PublicResendActivationReq
             if (user is not null &&
                 !user.IsActive &&
                 !user.DeletedAt.HasValue &&
+                user.TokenVersion == 1 &&
                 !string.IsNullOrWhiteSpace(user.Email))
             {
                 var policyCheck = await ActivationRecoveryHelper.CheckIssuancePolicyAsync(
@@ -162,5 +163,6 @@ public class PublicResendActivationEndpoint : Endpoint<PublicResendActivationReq
         public string? Email { get; set; }
         public bool IsActive { get; set; }
         public DateTime? DeletedAt { get; set; }
+        public int TokenVersion { get; set; }
     }
 }

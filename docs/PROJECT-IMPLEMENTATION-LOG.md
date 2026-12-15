@@ -685,3 +685,15 @@ This log tracks the chronological evolution of the Cycle Maintenance application
   - Committed backend UTF-8 BOM normalization (`8a72812`), portable `Revision_6.3.1_Test_Harness.py` (`0ae5009`), and frontend `BicycleDetailComponent` signal refactor (`5d0b445`).
   - Preserved local `public/config.json` override and outdated `ROUTES-PAGES-API-AUDIT.md` outside Git.
   - Verified clean-clone builds & tests in both repos (`90/90` backend, `72/72` frontend on `Node v24.21.0`), tracked DB/migration/validation/runner files, frozen SHA-256 hashes, and `CLEAN_SECRETS` scan.
+
+---
+
+## Database Connection Verification & Anonymous User Creation
+
+- **Date:** 2026-12-15
+- **Status:** `IMPLEMENTED & TESTED (94/94) — DEVELOPMENT RUNTIME GUARDED BY USER SECRETS -> NEON`
+- **Prompt:** [database-connection-verification-and-anonymous-user-creation.md](implementation-prompts/database-connection-verification-and-anonymous-user-creation.md)
+- **Findings & Changes:**
+  - Verified User Secrets `ConnectionStrings:DefaultConnection` points to Neon `production` (`ep-dark-wildflower-bdnohf8y.c-8.us-east-2.aws.neon.tech:5432`, `cycle-maintenance`, `PostgreSQL 16.16`), which `DbConnectionFactory` intentionally blocks in `Development` (`InvalidOperationException` -> HTTP 500).
+  - Enabled `AllowAnonymous()` on `POST /api/users` in `Development`/`Testing` only (`CreateUserEndpoint.cs`), blocking anonymous `Admin` role assignment (`403`) and avoiding `BeginTransactionWithActorAsync(Guid.Empty)` (`ArgumentException` HTTP 500).
+  - Added `4` tests in `AnonymousUserCreationTests.cs`; `dotnet test` passed **`94/94`** against local `cycle_maintenance_test`.

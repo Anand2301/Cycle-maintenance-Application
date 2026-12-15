@@ -655,7 +655,7 @@ public class UserAndTechnicianLifecycleTests : IClassFixture<ApiIntegrationTests
     }
 
     [Fact]
-    public async Task UpdateUser_WithIsActiveFalse_PerformsAdministrativeSoftDeactivation()
+    public async Task UpdateUser_WithIsActiveFalse_DeactivatesReversibly_WithoutSettingDeletedAt()
     {
         using var client = _factory.CreateClient();
         var (_, _, adminToken) = await CreateAndLoginUserAsync(client, "Admin");
@@ -663,7 +663,6 @@ public class UserAndTechnicianLifecycleTests : IClassFixture<ApiIntegrationTests
 
         using (var scope = _factory.Services.CreateScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<IDbConnectionFactory>();
             var activationSvc = scope.ServiceProvider.GetRequiredService<IAccountActivationService>();
             await activationSvc.CreateActivationTokenAsync(targetId, CancellationToken.None);
         }
@@ -679,17 +678,20 @@ public class UserAndTechnicianLifecycleTests : IClassFixture<ApiIntegrationTests
         });
         Assert.Equal(HttpStatusCode.OK, putDeactivate.StatusCode);
 
+        int tokenVersionAfterDeactivate;
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<IDbConnectionFactory>();
             await using var conn = await db.CreateOpenConnectionAsync();
 
-            var row = await conn.QuerySingleAsync<(bool IsActive, DateTime? DeletedAt, DateTime? UpdatedAt)>(
-                "SELECT IsActive, DeletedAt, UpdatedAt FROM Users WHERE Id = @Id;",
+            var row = await conn.QuerySingleAsync<(bool IsActive, DateTime? DeletedAt, DateTime? UpdatedAt, int TokenVersion)>(
+                "SELECT IsActive, DeletedAt, UpdatedAt, TokenVersion FROM Users WHERE Id = @Id;",
                 new { Id = targetId });
             Assert.False(row.IsActive);
-            Assert.NotNull(row.DeletedAt);
+            Assert.Null(row.DeletedAt);
             Assert.NotNull(row.UpdatedAt);
+            Assert.True(row.TokenVersion >= 2);
+            tokenVersionAfterDeactivate = row.TokenVersion;
 
             var unusedTokens = await conn.QuerySingleAsync<int>(
                 "SELECT COUNT(*) FROM UserTokens WHERE UserId = @Id AND UsedAt IS NULL;",
@@ -707,15 +709,38 @@ public class UserAndTechnicianLifecycleTests : IClassFixture<ApiIntegrationTests
         targetClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", targetToken);
         Assert.Equal(HttpStatusCode.Unauthorized, (await targetClient.GetAsync("/api/misc/roles")).StatusCode);
 
-        // Subsequent update to soft-deleted user is rejected with 404
-        var postDeactivatePut = await client.PutAsJsonAsync($"/api/users/{targetId}", new
+        // Admin user list includes inactive non-deleted user, while assignable technician list excludes them
+        var adminUsers = await client.GetFromJsonAsync<List<GetUserResponse>>("/api/users");
+        var listedInactive = Assert.Single(adminUsers!, u => u.Id == targetId);
+        Assert.False(listedInactive.IsActive);
+
+        var miscUsers = await client.GetFromJsonAsync<List<MiscUserDto>>("/api/misc/users");
+        Assert.DoesNotContain(miscUsers!, u => u.Id == targetId);
+
+        // Reversible reactivation via PUT IsActive = true succeeds and increments TokenVersion; old token remains invalid
+        var reactivatePut = await client.PutAsJsonAsync($"/api/users/{targetId}", new
         {
-            FirstName = "Revive",
+            FirstName = "ReactivatedViaPut",
             Email = targetEmail,
             PhoneNumber = phone,
             IsActive = true
         });
-        Assert.Equal(HttpStatusCode.NotFound, postDeactivatePut.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, reactivatePut.StatusCode);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IDbConnectionFactory>();
+            await using var conn = await db.CreateOpenConnectionAsync();
+
+            var row = await conn.QuerySingleAsync<(bool IsActive, DateTime? DeletedAt, int TokenVersion)>(
+                "SELECT IsActive, DeletedAt, TokenVersion FROM Users WHERE Id = @Id;",
+                new { Id = targetId });
+            Assert.True(row.IsActive);
+            Assert.Null(row.DeletedAt);
+            Assert.Equal(tokenVersionAfterDeactivate + 1, row.TokenVersion);
+        }
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await targetClient.GetAsync("/api/misc/roles")).StatusCode);
     }
 
     [Fact]
@@ -995,6 +1020,218 @@ public class UserAndTechnicianLifecycleTests : IClassFixture<ApiIntegrationTests
         Assert.Single(finalUser.ServiceCenters);
         Assert.Equal("MAIN", finalUser.ServiceCenters[0].Code);
         Assert.True(finalUser.ServiceCenters[0].IsPrimary);
+    }
+
+    [Fact]
+    public async Task UpdateUser_RepeatedInactiveAndProfileRelationshipEdits_PreservesNullDeletedAt_AndAvoidsExtraVersionIncrement()
+    {
+        using var client = _factory.CreateClient();
+        var (_, _, adminToken) = await CreateAndLoginUserAsync(client, "Admin");
+        var (targetId, targetEmail, _) = await CreateAndLoginUserAsync(client, "Employee");
+
+        Guid secondaryId;
+        Guid techRoleId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IDbConnectionFactory>();
+            await using var conn = await db.CreateOpenConnectionAsync();
+            secondaryId = await conn.QuerySingleAsync<Guid>("SELECT Id FROM ServiceCenters WHERE Code = 'TEST_SECONDARY';");
+            techRoleId = await conn.QuerySingleAsync<Guid>("SELECT Id FROM Roles WHERE Name = 'Technician';");
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+        var phone = $"+919{Random.Shared.Next(100000000, 999999999)}";
+
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync($"/api/users/{targetId}", new
+        {
+            FirstName = "InactiveFirst",
+            Email = targetEmail,
+            PhoneNumber = phone,
+            IsActive = false
+        })).StatusCode);
+
+        int versionAfterFirstDeactivate;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IDbConnectionFactory>();
+            await using var conn = await db.CreateOpenConnectionAsync();
+            versionAfterFirstDeactivate = await conn.QuerySingleAsync<int>(
+                "SELECT TokenVersion FROM Users WHERE Id = @Id;",
+                new { Id = targetId });
+        }
+
+        // Repeated inactive PUT with profile + service-centre edit (roles omitted -> preserved, TokenVersion unchanged)
+        var repeatResp = await client.PutAsJsonAsync($"/api/users/{targetId}", new
+        {
+            FirstName = "InactiveEdited",
+            LastName = "Staff",
+            Email = targetEmail,
+            PhoneNumber = phone,
+            IsActive = false,
+            ServiceCenterIds = new[] { secondaryId },
+            PrimaryServiceCenterId = secondaryId
+        });
+        Assert.Equal(HttpStatusCode.OK, repeatResp.StatusCode);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IDbConnectionFactory>();
+            await using var conn = await db.CreateOpenConnectionAsync();
+
+            var row = await conn.QuerySingleAsync<(string FirstName, bool IsActive, DateTime? DeletedAt, int TokenVersion)>(
+                "SELECT FirstName, IsActive, DeletedAt, TokenVersion FROM Users WHERE Id = @Id;",
+                new { Id = targetId });
+            Assert.Equal("InactiveEdited", row.FirstName);
+            Assert.False(row.IsActive);
+            Assert.Null(row.DeletedAt);
+            Assert.Equal(versionAfterFirstDeactivate, row.TokenVersion);
+
+            var scCodes = (await conn.QueryAsync<string>("""
+                SELECT sc.Code
+                FROM UserServiceCenters usc
+                INNER JOIN ServiceCenters sc ON sc.Id = usc.ServiceCenterId
+                WHERE usc.UserId = @Id;
+                """, new { Id = targetId })).ToList();
+            Assert.Equal(new[] { "TEST_SECONDARY" }, scCodes);
+        }
+
+        // Explicit role edit while inactive applies validated roles and increments TokenVersion
+        var roleEditResp = await client.PutAsJsonAsync($"/api/users/{targetId}", new
+        {
+            FirstName = "InactiveEdited",
+            Email = targetEmail,
+            PhoneNumber = phone,
+            IsActive = false,
+            RoleIds = new[] { techRoleId }
+        });
+        Assert.Equal(HttpStatusCode.OK, roleEditResp.StatusCode);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IDbConnectionFactory>();
+            await using var conn = await db.CreateOpenConnectionAsync();
+            var newVersion = await conn.QuerySingleAsync<int>(
+                "SELECT TokenVersion FROM Users WHERE Id = @Id;",
+                new { Id = targetId });
+            Assert.Equal(versionAfterFirstDeactivate + 1, newVersion);
+        }
+    }
+
+    [Fact]
+    public async Task DeleteUser_OnInactiveUser_SetsDeletedAt_PreservesTimestampOnRepeat_AndBlocksPutRestore()
+    {
+        using var client = _factory.CreateClient();
+        var (_, _, adminToken) = await CreateAndLoginUserAsync(client, "Admin");
+        var (targetId, targetEmail, _) = await CreateAndLoginUserAsync(client, "Employee");
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+        var phone = $"+919{Random.Shared.Next(100000000, 999999999)}";
+
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync($"/api/users/{targetId}", new
+        {
+            FirstName = "ToDelete",
+            Email = targetEmail,
+            PhoneNumber = phone,
+            IsActive = false
+        })).StatusCode);
+
+        var deleteResp = await client.DeleteAsync($"/api/users/{targetId}");
+        Assert.Equal(HttpStatusCode.NoContent, deleteResp.StatusCode);
+
+        DateTime firstDeletedAt;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IDbConnectionFactory>();
+            await using var conn = await db.CreateOpenConnectionAsync();
+            var row = await conn.QuerySingleAsync<(bool IsActive, DateTime? DeletedAt)>(
+                "SELECT IsActive, DeletedAt FROM Users WHERE Id = @Id;",
+                new { Id = targetId });
+            Assert.False(row.IsActive);
+            Assert.NotNull(row.DeletedAt);
+            firstDeletedAt = row.DeletedAt!.Value;
+        }
+
+        // Repeat DELETE returns 404 and preserves original DeletedAt
+        Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync($"/api/users/{targetId}")).StatusCode);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IDbConnectionFactory>();
+            await using var conn = await db.CreateOpenConnectionAsync();
+            var deletedAtAfterRepeat = await conn.QuerySingleAsync<DateTime?>(
+                "SELECT DeletedAt FROM Users WHERE Id = @Id;",
+                new { Id = targetId });
+            Assert.Equal(firstDeletedAt, deletedAtAfterRepeat);
+        }
+
+        // PUT on deleted user returns 404 and does not restore
+        var putDeletedResp = await client.PutAsJsonAsync($"/api/users/{targetId}", new
+        {
+            FirstName = "AttemptRestore",
+            Email = targetEmail,
+            PhoneNumber = phone,
+            IsActive = true
+        });
+        Assert.Equal(HttpStatusCode.NotFound, putDeletedResp.StatusCode);
+
+        var adminUsers = await client.GetFromJsonAsync<List<GetUserResponse>>("/api/users");
+        Assert.DoesNotContain(adminUsers!, u => u.Id == targetId);
+    }
+
+    [Fact]
+    public async Task InactiveUser_CannotLogin_OrBeAssignedToTicket()
+    {
+        using var client = _factory.CreateClient();
+        var (adminId, _, adminToken) = await CreateAndLoginUserAsync(client, "Admin");
+        var (techId, techEmail, _) = await CreateAndLoginUserAsync(client, "Employee");
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+        var phone = $"+919{Random.Shared.Next(100000000, 999999999)}";
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync($"/api/users/{techId}", new
+        {
+            FirstName = "InactiveTech",
+            Email = techEmail,
+            PhoneNumber = phone,
+            IsActive = false
+        })).StatusCode);
+
+        // Login rejected for inactive user
+        using var anonClient = _factory.CreateClient();
+        var loginResp = await anonClient.PostAsJsonAsync("/api/auth/login", new
+        {
+            Login = techEmail,
+            Password = "Password123!"
+        });
+        Assert.Equal(HttpStatusCode.Unauthorized, loginResp.StatusCode);
+
+        // Ticket creation / assignment to inactive user rejected
+        Guid cycleId;
+        Guid mainId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IDbConnectionFactory>();
+            await using var conn = await db.CreateOpenConnectionAsync();
+            mainId = await conn.QuerySingleAsync<Guid>("SELECT Id FROM ServiceCenters WHERE Code = 'MAIN';");
+            var custId = await conn.QuerySingleAsync<Guid>("""
+                INSERT INTO CustomerProfiles (Name, PhoneNumber, Email)
+                VALUES ('InactiveAssignCust', @Phone, @Email)
+                RETURNING Id;
+                """, new { Phone = $"+919{Random.Shared.Next(100000000, 999999999)}", Email = $"iac_{Guid.NewGuid():N}@example.com" });
+            cycleId = await conn.QuerySingleAsync<Guid>("""
+                INSERT INTO Cycles (CustomerId, Brand, Model, SerialNumber)
+                VALUES (@CustomerId, 'Trek', 'Marlin', @Serial)
+                RETURNING Id;
+                """, new { CustomerId = custId, Serial = $"SN-{Guid.NewGuid():N}"[..16] });
+        }
+
+        var createTicketResp = await client.PostAsJsonAsync("/api/tickets", new
+        {
+            CycleId = cycleId,
+            ServiceCenterId = mainId,
+            IssueDescription = "Attempt assignment to inactive user",
+            AssigneeId = techId
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, createTicketResp.StatusCode);
     }
 
     private sealed record MiscUserDto(Guid Id, string FirstName, string? LastName, string? Email);

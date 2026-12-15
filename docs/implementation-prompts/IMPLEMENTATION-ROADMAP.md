@@ -323,3 +323,211 @@ Include the roadmap update in the final execution report, with its exact path. D
 - Unresolved risks or blockers: `@angular/router 21.2.22` SSR-only high advisory (unreachable in static SPA, review `2026-12-31`); Node 24 LTS required for Vitest `ng test` without `--localstorage-file`.
 - Proposed next action: Operator shares/pushes branches manually and runs local client demo using `docs/CLIENT-DEMO-GUIDE.md`.
 - Gate status: PHASE 07.1 COMPLETE — HANDOVER GO (DEPLOYMENT DEFERRED)
+
+### Execution Entry — Database Connection Verification and Anonymous User Creation
+- Date and time (with timezone): 2026-12-15T16:02:00+05:30
+- Prompt filename / work package: `docs/implementation-prompts/database-connection-verification-and-anonymous-user-creation.md`
+- Implementation objective: Verify active runtime PostgreSQL database connection, identify HTTP 500 causes, and enable environment-specific anonymous `POST /api/users` in `Development`/`Testing` while blocking privileged role escalation and preserving `Staging`/`Production` Admin-only auth.
+- Verified database connection details: `.NET` User Secrets (`27104ea9-f1cb-4318-8b23-f374d8adf37f`) `ConnectionStrings:DefaultConnection` currently points to remote Neon PostgreSQL (`ep-dark-wildflower-bdnohf8y.c-8.us-east-2.aws.neon.tech:5432`, database `cycle-maintenance`, role `cycle-maintenance_owner`, schema `public`, `PostgreSQL 16.16`, verified read-only via `SELECT current_database(), ...` and `information_schema.tables`). `Cycle App.Tests` (`Testing`) targets local `127.0.0.1:5435` (`cycle_maintenance_test`, `cycle_app_test_runtime`).
+- Files inspected: `Program.cs`, `DbConnectionFactory.cs`, `appsettings.json`, `appsettings.Development.json`, `launchSettings.json`, `DbTransactionExtensions.cs`, `CurrentUserService.cs`, `CreateUserEndpoint.cs`, `CreateUserValidator.cs`, `UserLifecycleHelper.cs`.
+- Files modified / created: `Cycle App/Cycle App/Features/Users/Createuser/CreateUserEndpoint.cs`, `Cycle App/Cycle App.Tests/AnonymousUserCreationTests.cs`, `docs/implementation-prompts/database-connection-verification-and-anonymous-user-creation.md`, `docs/PROJECT-IMPLEMENTATION-LOG.md`, `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
+- Actual changes implemented: Injected `IHostEnvironment` into `CreateUserEndpoint`; allowed `AllowAnonymous()` in `Development`/`Testing` while keeping `Roles("Admin")` in `Staging`/`Production`; returned `403` for authenticated non-Admins and anonymous privileged-role (`Admin`) attempts; used `BeginTransactionAsync` when `_currentUser.UserId == Guid.Empty` (avoiding `ArgumentException` HTTP 500 in `SetActorAsync`).
+- Authorization behavior changes: `POST /api/users` accepts anonymous requests in `Development`/`Testing` for `Employee`/`Technician` roles only (`403` for `Admin`); `Staging`/`Production` continue to return `401` without an Admin JWT.
+- Test results: `dotnet restore`, `dotnet build --no-restore` (`0` Error(s), `1` pre-existing `CS8602` warning in `LoginEndpoint.cs`), `dotnet test --no-build` (**`94/94` passed**, `0` failed, `0` skipped), `dotnet list package --vulnerable --include-transitive` (`0` vulnerable packages).
+- Security considerations: `DbConnectionFactory` safety guards preserved; global JWT auth preserved; other endpoints remain protected (`GET /api/users` -> `401`); no credentials exposed or committed.
+- Blockers: User Secrets `DefaultConnection` currently points to Neon `production`, so running the API locally in `ASPNETCORE_ENVIRONMENT=Development` triggers `DbConnectionFactory.ValidateConnectionTarget` (`InvalidOperationException`: remote/Neon hosts prohibited in Development/Testing) until the operator repoints User Secrets to local `cycle_maintenance_dev` (`127.0.0.1:5435`).
+- Technical decisions: Preserved `DbConnectionFactory` remote-host guard rather than bypassing it; avoided fabricating a fake actor GUID for anonymous transactions.
+- Recommended next action: Operator updates local User Secrets `ConnectionStrings:DefaultConnection` to local `cycle_maintenance_dev` (`127.0.0.1:5435`) before running `POST /api/users` in `Development`.
+- Gate status: IMPLEMENTED & VERIFIED IN TESTING (DEVELOPMENT RUNTIME BLOCKED BY USER SECRETS -> NEON GUARD)
+
+### Execution Entry — Fix Database Connection Restriction & Opt-In Anonymous Development User Creation
+- Date and time (with timezone): 2026-12-15T16:10:00+05:30
+- Prompt filename / work package: Fix Database Connection Restriction and Enable Development User Creation Without JWT
+- Startup failure root cause: `.NET` User Secrets (`27104ea9-f1cb-4318-8b23-f374d8adf37f`) `ConnectionStrings:DefaultConnection` points to Neon `production` (`ep-dark-wildflower-bdnohf8y.c-8.us-east-2.aws.neon.tech`), which `DbConnectionFactory.ValidateConnectionTarget()` (introduced in Phase 03.1) intentionally rejects in `Development`/`Testing` (`InvalidOperationException`).
+- Previous database configuration: Neon `production` (`ep-dark-wildflower-bdnohf8y.c-8.us-east-2.aws.neon.tech:5432`, database `cycle-maintenance`, role `cycle-maintenance_owner`).
+- Verified database target: Local PostgreSQL 16 on `127.0.0.1:5435` is running (`pg_isready` accepting connections) with `cycle_maintenance_dev` and `cycle_maintenance_test`; awaiting operator confirmation/password to repoint User Secrets `DefaultConnection` to `cycle_maintenance_dev` (or explicit approval of an isolated Neon dev branch).
+- Configuration changes: Added opt-in `DevelopmentAuth:AllowAnonymousUserCreation` (defaults to `false`). User Secrets and `DbConnectionFactory` safety guards were NOT modified.
+- Authorization changes: `CreateUserEndpoint` (`POST /api/users`) now requires BOTH `(IsDevelopment() || IsEnvironment("Testing"))` AND `DevelopmentAuth:AllowAnonymousUserCreation = true` for anonymous requests (disabled by default); `Staging`/`Production` always require `Admin` JWT, and anonymous callers cannot assign `Admin` (`403 Forbidden`).
+- Files modified: `Cycle App/Cycle App/Features/Users/Createuser/CreateUserEndpoint.cs`, `Cycle App/Cycle App.Tests/AnonymousUserCreationTests.cs`, `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
+- Validation results: `dotnet build --no-restore` (`0` Error(s), `1` pre-existing `CS8602` warning in `LoginEndpoint.cs`), `dotnet test --no-build` (`95/95` passed against `cycle_maintenance_test`), `dotnet list package --vulnerable --include-transitive` (`0` vulnerable packages).
+- Security considerations: `DbConnectionFactory` remote-host guard preserved; anonymous user creation disabled by default; privileged role assignment blocked (`403`); no credentials exposed or committed.
+- Blockers: User Secrets `DefaultConnection` currently points to Neon `production`, and `cycle_app_runtime` password for `cycle_maintenance_dev` is not stored in local config files — operator confirmation required before changing User Secrets.
+- Decisions: Stopped before `dotnet run` against `Development` rather than silently altering User Secrets or bypassing `DbConnectionFactory.ValidateConnectionTarget`.
+- Recommended next action: Operator confirms target (`cycle_maintenance_dev` on `127.0.0.1:5435` recommended) and updates User Secrets `ConnectionStrings:DefaultConnection` + `DevelopmentAuth:AllowAnonymousUserCreation=true` (if desired), then verifies `dotnet run`.
+- Gate status: OPT-IN IMPLEMENTED (95/95 TESTS PASS) — AWAITING OPERATOR DB TARGET CONFIRMATION FOR DEVELOPMENT STARTUP
+
+### Execution Entry — NeonProduction Launch Profile & Secure Local Execution Against Neon Production
+- Date and time (with timezone): 2026-12-15T16:22:00+05:30
+- Objective: Enable running the backend locally against the existing Neon production PostgreSQL database (`cycle-maintenance`) with JWT authentication enabled, while preserving Development/Testing remote-DB guards.
+- Root cause: Committed `DbConnectionFactory.ValidateConnectionTarget()` (Phase 03.1) prohibits remote/Neon hosts in `Development`/`Testing`, and `launchSettings.json` defaults to `ASPNETCORE_ENVIRONMENT=Development` while `.NET` User Secrets holds the Neon `production` connection string.
+- Files inspected: `DbConnectionFactory.cs`, `Program.cs`, `Properties/launchSettings.json`, `.NET` User Secrets (`27104ea9-f1cb-4318-8b23-f374d8adf37f`), `IMPLEMENTATION-ROADMAP.md`, `cycle-maintenance-reconstructed-spec.md`.
+- Files modified: `Cycle App/Cycle App/Properties/launchSettings.json`, `Cycle App/Cycle App/Program.cs`, `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
+- Actual implementation: Added `NeonProduction` launch profile (`ASPNETCORE_ENVIRONMENT=Production`, `CYCLE_USE_LOCAL_USER_SECRETS=true`, `applicationUrl=http://localhost:5277`) in `launchSettings.json`; updated `Program.cs` to load User Secrets only when `!IsDevelopment()` and `CYCLE_USE_LOCAL_USER_SECRETS=true`. Preserved `DbConnectionFactory` Development/Testing remote-host guards, `Roles("Admin")` on `POST /api/users` (anonymous disabled), and zero startup DB writes/migrations.
+- Validation results: `dotnet build "Cycle App.sln"` (`0` Error(s), `0` Warning(s)); `dotnet test "Cycle App.sln" --no-build` (`90/90` passed); `dotnet run --no-build --launch-profile NeonProduction` started on `http://localhost:5277` (`GET /health` `200`, `POST /api/users` no-JWT `401`, `GET /swagger/index.html` `404`); read-only SQL verified `cycle-maintenance` / `cycle-maintenance_owner` / `pg_is_in_recovery = f`.
+- Blockers: Neon `production` is at canonical Revision 6.3.1 (migrations `01–04` not yet applied: `schemaversions`, `servicehistory`, `users.tokenversion`, `tickets.islocked` are `false`); login and endpoints querying `TokenVersion`/`IsLocked`/`ServiceHistory` require applying migrations `01–04` separately before full runtime compatibility. Also User Secrets connects as `cycle-maintenance_owner` (least-privilege runtime role recommended for production).
+- Technical decisions: Scoped User Secrets loading in `Production` strictly behind `CYCLE_USE_LOCAL_USER_SECRETS=true` so containerized Render production behavior is unaffected.
+- Next action: Run `dotnet run --launch-profile NeonProduction` from `Cycle App/Cycle App` to start locally against Neon, and schedule separate approval for migrations `01–04` on Neon `production` if full authenticated endpoints are needed.
+- Gate status: NEONPRODUCTION PROFILE VERIFIED (`90/90` TESTS PASS, ZERO STARTUP WRITES)
+
+### Execution Entry — Enable Swagger for Local NeonProduction Launch Profile
+- Date and time (with timezone): 2026-12-15T16:30:00+05:30
+- Prompt filename / work package: `docs/implementation-prompts/neon-production-local-swagger-enablement.md`
+- Objective: Enable Swagger UI and OpenAPI JSON for the local `NeonProduction` launch profile via `CYCLE_ENABLE_SWAGGER=true` with loopback-only access, keeping deployed `Production` Swagger disabled by default.
+- Root cause: `Program.cs` gated `app.UseSwaggerGen()` strictly on `isDevOrTest` (`IsDevelopment() || IsEnvironment("Testing")`), so `NeonProduction` (`ASPNETCORE_ENVIRONMENT=Production`) returned `404 ROUTE_NOT_FOUND` on `/swagger`.
+- Files inspected: `Program.cs`, `Properties/launchSettings.json`, `IMPLEMENTATION-ROADMAP.md`, `cycle-maintenance-reconstructed-spec.md`.
+- Files modified: `Cycle App/Cycle App/Properties/launchSettings.json`, `Cycle App/Cycle App/Program.cs`, `docs/implementation-prompts/neon-production-local-swagger-enablement.md`, `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
+- Actual implementation: Added `"CYCLE_ENABLE_SWAGGER": "true"` to `NeonProduction` in `launchSettings.json`; updated `Program.cs` to enable `app.UseSwaggerGen()` when `isDevOrTest || (swaggerOptIn && !hasWildcardListener)` with a `/swagger` loopback-only middleware (`IPAddress.IsLoopback` + `localhost`/`127.0.0.1`/`::1` Host check) when `!isDevOrTest`.
+- Security considerations: Deployed `Production` (including Render `http://+:10000`) keeps Swagger disabled; `/api/test*` remains `404`; JWT Bearer (`JWTBearerAuth`) and `Roles("Admin")` remain enforced; `DbConnectionFactory` unmodified.
+- Build and test results: `dotnet build "Cycle App.sln"` (`0` Error(s), `0` Warning(s)); `dotnet test "Cycle App.sln" --no-build` (`90/90` passed).
+- Validation evidence: Verified `NeonProduction` live (`GET /health` `200`, `GET /swagger` `302 -> /swagger/index.html`, `GET /swagger/index.html` `200`, `GET /swagger/v1/swagger.json` `200` with `37` paths and `JWTBearerAuth`, `Host: example.com` on `/swagger/index.html` `404`, `POST /api/users` no-JWT `401`, `GET /api/test` `404`).
+- Blockers: Known Neon `production` Revision 6.3.1 schema compatibility gap (migrations `01–04` not yet applied) remains outside this task's scope.
+- Technical decisions: Enforced both wildcard-listener exclusion (`0.0.0.0`/`+`/`*`) and per-request loopback IP+Host verification for opted-in Swagger in `Production`.
+- Recommended next action: Restart your local `NeonProduction` process (`dotnet run --launch-profile NeonProduction`) on port `5277` and open `http://localhost:5277/swagger`.
+- Gate status: LOCAL NEONPRODUCTION SWAGGER ENABLED & VERIFIED (`90/90` TESTS PASS)
+
+### Execution Entry — Implement Anonymous GET Roles Endpoint (`/api/roles/public`)
+- Date and time (with timezone): 2026-12-15T16:55:00+05:30
+- Prompt filename / work package: `docs/implementation-prompts/neon-public-roles-lookup-endpoint.md`
+- Implementation objective: Add read-only `GET /api/roles/public` returning all role `Id` and `Name` values ordered by `Name` without requiring JWT in `Development`/`Testing` or local `NeonProduction` opt-in (`CYCLE_ENABLE_PUBLIC_ROLES=true`), while keeping deployed `Production`, `GET /api/misc/roles`, and `POST /api/users` protected.
+- Files inspected: `Features/Misc/roles/GetRolesEndpoint.cs`, `Common/Errors/ApiErrorResponse.cs`, `Program.cs`, `Properties/launchSettings.json`, `IMPLEMENTATION-ROADMAP.md`, `cycle-maintenance-reconstructed-spec.md`.
+- Files created or modified: `Cycle App/Cycle App/Features/Misc/roles/GetPublicRolesEndpoint.cs`, `Cycle App/Cycle App.Tests/PublicRolesTests.cs`, `Cycle App/Cycle App/Program.cs`, `Cycle App/Cycle App/Properties/launchSettings.json`, `docs/implementation-prompts/neon-public-roles-lookup-endpoint.md`, `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
+- Actual implementation: Created `GetPublicRolesEndpoint` (`GET /api/roles/public`) with `PublicRoleResponse` and `PublicRolesEnvelope` (`success: true`, `data: [...]`), rate-limited via `PublicRolesPolicy` (`30 req/min/IP`), tagged under `Roles`, and gated by `IsDevelopment() || IsEnvironment("Testing") || (CYCLE_ENABLE_PUBLIC_ROLES=true && !hasWildcardListener)`.
+- Endpoint route and response structure: `GET /api/roles/public` -> `200 OK` `{"success":true,"data":[{"id":"...","name":"..."}]}`.
+- Database query: `SELECT Id, Name FROM Roles ORDER BY Name;` via `IDbConnectionFactory.CreateOpenConnectionAsync(ct)`.
+- Security and authorization decisions: Disabled by default in deployed `Production` (`401` without opt-in); `GET /api/misc/roles` and `POST /api/users` remain strictly protected (`401` without JWT).
+- Build and test results: `dotnet build "Cycle App.sln"` (`0` Error(s), `0` Warning(s)); `dotnet test "Cycle App.sln" --no-build` (`93/93` passed on `cycle_maintenance_test`).
+- Neon read-only verification results: `dotnet run --no-build --launch-profile NeonProduction` returned `200 OK` with `4` ordered roles (`Admin`, `Customer`, `Employee`, `Technician`), Swagger `security: None` under `Roles`, and `401` on `GET /api/misc/roles` and `POST /api/users`.
+- Remaining blockers: Known Neon `production` Revision 6.3.1 schema gap (migrations `01–04` not yet applied) remains outside this task's scope.
+- Recommended next action: Restart your local `NeonProduction` instance on port `5277` and call `curl -i http://localhost:5277/api/roles/public`.
+- Gate status: PUBLIC ROLES ENDPOINT IMPLEMENTED & VERIFIED (`93/93` TESTS PASS)
+
+### Execution Entry — Enable POST User Creation Without JWT Token (`NeonProduction` Opt-In)
+- Date and time (with timezone): 2026-12-15T17:12:00+05:30
+- Prompt filename / work package: Enable POST User Creation Without JWT Token
+- Objective: Modify `POST /api/users` (`CreateUserEndpoint.cs`) to permit anonymous user creation for non-privileged roles (`Employee`, `Technician`) when `DevelopmentAuth__AllowAnonymousUserCreation=true` in local `NeonProduction` loopback mode, while preserving `Admin`-only auth in deployed `Production` and blocking privileged role escalation.
+- Files inspected and modified: Inspected `CreateUserEndpoint.cs`, `CreateUserRequest.cs`, `Properties/launchSettings.json`, `IMPLEMENTATION-ROADMAP.md`, `cycle-maintenance-reconstructed-spec.md`. Modified `CreateUserEndpoint.cs`, `Properties/launchSettings.json`, created `Cycle App.Tests/AnonymousUserCreationTests.cs`, updated `IMPLEMENTATION-ROADMAP.md`.
+- Authorization changes: `CreateUserEndpoint` uses `AllowAnonymous()` only when `DevelopmentAuth:AllowAnonymousUserCreation=true` and `!hasWildcardListener`; `HandleAsync` enforces loopback (`IPAddress.IsLoopback` + `localhost`/`127.0.0.1`/`::1`) for anonymous callers, returns `403` for authenticated non-Admins or anonymous attempts to assign `Admin`, and skips `SetActorAsync` when `_currentUser.UserId == Guid.Empty`.
+- Implementation details: Preserved `CreateUserRequest`/`CreateUserResponse`, Argon2 password hashing, email/phone/duplicate validation, transaction integrity, and `DbConnectionFactory` safety guards. Verified Neon `production` Revision 6.3.1 schema supports `INSERT INTO Users`/`UserRoles`/`UserGroups`/`UserServiceCenters`/`UserTokens` (does not reference `Users.TokenVersion`, though subsequent login still requires Migration `04`).
+- Security considerations: Disabled by default on deployed `Production` (`401` without opt-in); all other protected endpoints (`GET /api/users`, etc.) remain `401` without JWT; zero test users written to Neon production.
+- Build and test results: `dotnet build "Cycle App.sln"` (`0` Error(s), `0` Warning(s)); `dotnet test "Cycle App.sln" --no-build` (`96/96` passed on `cycle_maintenance_test`). `NeonProduction` startup verified (`GET /health` `200`, `POST /api/users` no-JWT `{}` `400`, `GET /api/users` no-JWT `401`).
+- Blockers: Subsequent login/authenticated requests for created users on Neon `production` still require applying migrations `01–04` (`Users.TokenVersion`) separately.
+- Technical decisions: Rejected wildcard listeners (`0.0.0.0`/`+`/`*`) and non-loopback `Host`/IPs for anonymous user creation; preserved `BeginTransactionAsync` without fabricating an actor GUID.
+- Next action: Restart local `NeonProduction` (`dotnet run --launch-profile NeonProduction`) and call `POST http://localhost:5277/api/users` with an `Employee` or `Technician` `roleId` from `GET /api/roles/public`.
+- Gate status: ANONYMOUS USER CREATION OPT-IN IMPLEMENTED & VERIFIED (`96/96` TESTS PASS)
+
+### Execution Entry — Neon Production Schema Compatibility & Migration Readiness
+- Date and time (with timezone): 2026-12-15T17:18:00+05:30
+- Prompt filename / work package: `docs/implementation-prompts/neon-production-schema-compatibility-and-migration-readiness.md`
+- Objective: Investigate `SQLSTATE 42703: column "tokenversion" does not exist` in `ResetPasswordEndpoint.cs:line 188`, audit backend-vs-Neon `production` compatibility, prepare migration readiness plan (`01–04`), and validate auth tests on `cycle_maintenance_test`.
+- Authentication error root cause: Neon `production` (`cycle-maintenance`) is at Revision 6.3.1 and lacks Migration `04` (`Users.TokenVersion`). Failed `UPDATE Users` in `ResetPasswordEndpoint` rolls back the transaction before `UPDATE UserTokens SET UsedAt`, leaving the reset token unused and still valid until expiry.
+- Verified database target: Neon `cycle-maintenance` (`ep-dark-wildflower-bdnohf8y.c-8.us-east-2.aws.neon.tech`, `cycle-maintenance_owner`, `PostgreSQL 16.16`, `users_total=1`, `tickets_total=0`, `tickets_completed=0`).
+- Files inspected: `ResetPasswordEndpoint.cs`, `LoginEndpoint.cs`, `TokenUserValidationService.cs`, `UpdateUserEndpoint.cs`, `UserLifecycleHelper.cs`, `CreateUserEndpoint.cs`, `DbConnectionFactory.cs`, `20261214_01..04`, `IMPLEMENTATION-ROADMAP.md`, `cycle-maintenance-reconstructed-spec.md`.
+- Missing database objects: `public.SchemaVersions` (`01`), `Tickets` completion/lock columns + triggers (`02`), `public.ServiceHistory` (`03`), `Users.TokenVersion` + `chk_users_tokenversion_positive` (`04`).
+- Migration dependencies: Strict order `20261214_01` → `02` → `03` → `04`.
+- Compatibility findings: `Roles`, `CustomerProfiles`, `Cycles`, and `POST /api/users` match Revision 6.3.1; `Login`, `ResetPassword`, `UpdateUser`, `DeleteUser`, `TokenUserValidationService`, `CompleteTicket`, and `ServiceHistory` require migrations `01–04`.
+- Actual work completed: Completed read-only Neon inspection, full compatibility matrix, migration/backup/rollback readiness plan, and local auth test verification; zero production migrations executed.
+- Validation results: `dotnet build "Cycle App.sln" --no-restore` (`0` Error(s), `0` Warning(s)); `dotnet test "Cycle App.sln" --no-build` (`96/96` passed on `cycle_maintenance_test`).
+- Security considerations: `TokenVersion` validation preserved; no production writes; no credentials exposed.
+- Blockers: Neon `production` requires operator approval to execute migrations `01–04` (after fresh isolated branch dry-run and PITR snapshot).
+- Technical decisions: Recommended fresh isolated Neon branch dry-run + PITR snapshot before `production` migration `01–04`.
+- Recommended next action: Operator reviews `docs/audit-reports/neon-production-schema-compatibility-and-migration-readiness-report.md` and approves isolated Neon dry-run + `production` migrations `01–04`.
+- Gate status: MIGRATION READINESS COMPLETE (`96/96` TESTS PASS) — AWAITING MIGRATION APPROVAL
+
+### Execution Entry — One-Time Local Admin Provisioning (`AdminBootstrap`)
+- Date and time (with timezone): 2026-12-15T17:22:00+05:30
+- Objective: Implement a secure, one-time local Admin provisioning mechanism in `CreateUserEndpoint.cs` using an explicit operator-configured single-use secret (`X-Bootstrap-Secret`), restricted to local loopback and disabled by default.
+- Modified files: `Cycle App/Cycle App/Features/Users/Createuser/CreateUserEndpoint.cs`, `Cycle App/Cycle App.Tests/AnonymousUserCreationTests.cs`, `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
+- Implementation details: Added `IsValidBootstrapHeader()` checking `AdminBootstrap:Enabled = true`, `AdminBootstrap:Secret` (>= 32 bytes), and constant-time `CryptographicOperations.FixedTimeEquals` against `X-Bootstrap-Secret`. Inside the transaction, acquires `UserLifecycleHelper.AcquireAdminMutationLockAsync` (`7303201`) and checks whether any non-deleted `Admin` already exists (`409 Conflict` if `>= 1`).
+- Security decisions: Disabled by default (`AdminBootstrap:Enabled = false`); loopback-only (`HandleAsync` + `!hasWildcardListener`); preserves Argon2 hashing, `TokenVersion` security, and all other endpoint protections.
+- Validation results: `dotnet build "Cycle App.sln"` (`0` Error(s), `0` Warning(s)); `dotnet test "Cycle App.sln" --no-build` (`97/97` passed on `cycle_maintenance_test`). Read-only check on Neon `production` confirmed `non_deleted_admin_count = 1`, meaning Neon `production` already has an Admin and will safely reject duplicate Admin bootstrap with `409 Conflict`.
+- Blockers: Neon `production` already has `1` non-deleted Admin account, and still requires migrations `01–04` (`Users.TokenVersion`) for login/reset-password.
+- Next actions: If you want to create a new Admin on a 0-Admin DB, set `AdminBootstrap:Enabled=true` and `AdminBootstrap:Secret` in User Secrets, call `POST /api/users` with `X-Bootstrap-Secret`, then immediately remove both User Secrets keys. On Neon `production` (which already has 1 Admin), use that existing Admin account or approve migrations `01–04` + reset password.
+- Gate status: ONE-TIME ADMIN BOOTSTRAP IMPLEMENTED & VERIFIED (`97/97` TESTS PASS)
+
+### Execution Entry — Resolve Existing Admin Authentication (`TokenVersion` Migration Readiness)
+- Date and time (with timezone): 2026-12-15T17:28:00+05:30
+- Objective: Prepare the exact migration readiness plan to add `Users.TokenVersion` on Neon `production` so the existing Admin account can complete password reset, login, JWT validation, and authenticated user management.
+- Root cause: Neon `production` (`cycle-maintenance`) is at Revision 6.3.1 and lacks `Users.TokenVersion` (`SQLSTATE 42703` in `ResetPasswordEndpoint.cs:line 188`, `LoginEndpoint`, `TokenUserValidationService`, `UpdateUserEndpoint`, `UserLifecycleHelper`).
+- Files inspected: `20261214_01..04`, `Rollback/20261214_04_R631_Rollback_UsersTokenVersion.sql`, `ResetPasswordEndpoint.cs`, `LoginEndpoint.cs`, `TokenUserValidationService.cs`, `CreateUserEndpoint.cs`, `IMPLEMENTATION-ROADMAP.md`, `cycle-maintenance-reconstructed-spec.md`.
+- Database compatibility findings: Read-only check on Neon `production` confirmed `1` existing Admin (`isactive = t`, `is_deleted = f`, `has_password_hash = t`, `usertype = Staff`). `Users.TokenVersion` (`INTEGER NOT NULL DEFAULT 1`, `chk_users_tokenversion_positive`) will initialize cleanly to `1` without data loss.
+- Migration dependencies: `20261214_04_R631_UsersTokenVersion.sql` CANNOT be applied standalone — it requires `public.SchemaVersions` (`01`) and `20261214_03_R631_CreateServiceHistory.sql` (`03`, which depends on `02` and `01`) plus `migration.checksum`.
+- Proposed migration SQL: Frozen sequence `20261214_01_R631_CreateSchemaVersions.sql` → `20261214_02_R631_TicketsCompletionAndLock.sql` → `20261214_03_R631_CreateServiceHistory.sql` → `20261214_04_R631_UsersTokenVersion.sql`.
+- Validation results: Existing automated suite `97/97` passing on `cycle_maintenance_test`; zero production migrations executed.
+- Security considerations: Preserves `TokenVersion` validation, `AdminBootstrap` controls, and existing Admin account; pre-rollout JWTs lacking `ver` will be rejected (`401`) after Migration `04`.
+- Blockers: Awaiting explicit operator approval for isolated Neon branch dry-run and `production` execution of migrations `01–04`.
+- Technical decisions: Enforce strict `01 → 02 → 03 → 04` order with PITR snapshot before `production` execution; never bypass `01–03` dependencies.
+- Next action: Operator approves isolated Neon branch dry-run (`01–04`) and subsequent `production` migration execution.
+- Gate status: TOKENVERSION MIGRATION READINESS COMPLETE — AWAITING EXPLICIT MIGRATION APPROVAL
+
+### Execution Entry — Isolated Neon Branch Migration Dry-Run (01–04)
+- Date and time (with timezone): 2026-12-15T17:38:00+05:30
+- Prompt filename / work package: `docs/implementation-prompts/neon-r631-isolated-migration-dry-run-01-04.md`
+- Approved scope: Isolated Neon child branch dry-run (`01–04`), post-migration verification, rollback rehearsal (`04` → `Delta`), reapplication (`01–04`), and production rollout plan preparation. Zero production writes.
+- Actual work completed: Created fresh Neon branch `dryrun-r631-migrations-01-04` (`br-restless-glade-bd7gf59l`, endpoint `ep-raspy-dawn-bd0mszh2.c-8.us-east-2.aws.neon.tech`) from `production` (`br-crimson-heart-bd1eo6we`); verified all `6` frozen SHA-256 checksums; ran `R631_01_PreMigration_Check.sql`; executed `20261214_01` → `04` with `ON_ERROR_STOP=1`; ran `R631_02_PostMigration_Check.sql`; rehearsed `Rollback_UsersTokenVersion` + `Rollback_Delta` -> baseline check -> reapplied `01` → `04` -> final post-check + auth SQL check.
+- Verified Neon branch identifiers: Project `cool-waterfall-29086461`, Parent `br-crimson-heart-bd1eo6we` (`production`, untouched), Child `br-restless-glade-bd7gf59l` (`dryrun-r631-migrations-01-04`), Endpoint `ep-raspy-dawn-bd0mszh2.c-8.us-east-2.aws.neon.tech`.
+- Files inspected and modified: Inspected `20261214_01..04`, `Rollback/*`, `R631_01_PreMigration_Check.sql`, `R631_02_PostMigration_Check.sql`; created `docs/implementation-prompts/neon-r631-isolated-migration-dry-run-01-04.md` and `docs/audit-reports/neon-r631-isolated-migration-dry-run-01-04-report.md`; updated `IMPLEMENTATION-ROADMAP.md`.
+- Migration execution results & checksums: All `4` migrations passed (`63b4f04a...`, `cf013bbf...`, `1da1c431...`, `e71ae672...`); `SchemaVersions` has `4` rows.
+- Pre-migration and post-migration validation: `44/3/91/149/47/0/89` → `46/3/98/156/50/0/92`; `users_total = 1` preserved (`TokenVersion = 1`, `non_deleted_admins = 1`).
+- Authentication compatibility results: `SELECT ... TokenVersion FROM public.users` succeeded on migrated dry-run branch; `97/97` automated tests passing on `cycle_maintenance_test`.
+- Rollback rehearsal results: `Rollback_04` → `Rollback_Delta` → `R631_01` → `Reapply 01..04` → `R631_02` all `PASSED`.
+- Security considerations: Zero production writes; no credentials exposed; destructive `Rollback_Delta` limitation after live `ServiceHistory` writes documented.
+- Blockers: None for dry-run; awaiting explicit operator approval for `production` execution.
+- Technical decisions: Prepared Neon PITR snapshot + `pg_dump --format=custom` backup plan and least-privilege runtime role recommendation.
+- Recommended next action: Operator reviews `docs/audit-reports/neon-r631-isolated-migration-dry-run-01-04-report.md` and issues explicit approval for `production` migrations `01–04`.
+- Gate status: ISOLATED DRY-RUN PASSED (GO) — AWAITING EXPLICIT PRODUCTION MIGRATION APPROVAL
+
+### Execution Entry — Neon R631 Production Migration Execution (01–04)
+- Date and time (with timezone): 2026-12-15T17:50:00+05:30
+- Prompt filename / work package: `docs/implementation-prompts/neon-r631-production-migration-execution-01-04.md`
+- Approved scope: Controlled production execution of migrations `01–04` on Neon `production` (`br-crimson-heart-bd1eo6we`) after quiescence, recovery branch, `pg_dump`, and disposable restore gates passed.
+- Actual work completed: Verified `production` (`br-crimson-heart-bd1eo6we`, `ep-dark-wildflower-bdnohf8y.c-8.us-east-2.aws.neon.tech`, `active_other_sessions=0`), ran `R631_01_PreMigration_Check.sql`, created Neon recovery branch `pre-r631-prod-20261215` (`br-shiny-darkness-bdm6s7a3`, `2026-12-15T12:15:06Z`), created and verified `/tmp/pre-r631-prod-20261215.dump` (`268629` bytes, `SHA256: bb67c6ec...`, `457` entries) via disposable PG16 restore (`44|1|4`), executed `20261214_01` → `04` with `ON_ERROR_STOP=1` and SHA-256 injection, ran `R631_02_PostMigration_Check.sql`, set `DevelopmentAuth__AllowAnonymousUserCreation=false` in `NeonProduction`, and ran `97/97` tests on `cycle_maintenance_test`.
+- Verified branch identifiers: `production` (`br-crimson-heart-bd1eo6we`), `pre-r631-prod-20261215` (`br-shiny-darkness-bdm6s7a3`), `dryrun-r631-migrations-01-04` (`br-restless-glade-bd7gf59l`, retained unchanged).
+- Files inspected/modified: Inspected `20261214_01..04`, `R631_01`, `R631_02`, `ResetPasswordEndpoint.cs`, `LoginRequest.cs`; modified `Cycle App/Cycle App/Properties/launchSettings.json`; created `docs/implementation-prompts/neon-r631-production-migration-execution-01-04-report.md`; updated `IMPLEMENTATION-ROADMAP.md`.
+- Migration checksums & execution outcomes: All `4` passed (`63b4f04a...`, `cf013bbf...`, `1da1c431...`, `e71ae672...`).
+- Validation & data preservation: `46` tables, `3` views, `98` FKs, `156` indexes, `50` triggers (`0` disabled), `92` functions, `4` `SchemaVersions` rows; Admin `1837d286-34b5-47ed-90fb-6c4ff7da2b63` preserved (`isactive=t`, `not_deleted=t`, `pw_md5` unchanged, `tokenversion=1`); `dotnet build` (`0` errors, `0` warnings), `dotnet test` (`97/97` passed).
+- Security decisions: Disabled `DevelopmentAuth__AllowAnonymousUserCreation` in `NeonProduction`; preserved `AdminBootstrap` disabled and `DbConnectionFactory` guards.
+- Blockers: None for migration; operator executes manual Admin password recovery via `NeonProduction`.
+- Next action: Operator runs `dotnet run --launch-profile NeonProduction` and completes manual forgot-password -> reset-password -> login -> Swagger test.
+- Gate status: PRODUCTION MIGRATIONS 01–04 COMPLETE — MANUAL ADMIN RECOVERY GO
+
+### Execution Entry — Neon Production DNS & Database Connectivity Investigation
+- Date and time (with timezone): 2026-12-15T18:35:00+05:30
+- Prompt filename / work package: `docs/implementation-prompts/neon-production-dns-connectivity-investigation-and-resolution.md`
+- Objective and approved scope: Investigate `NpgsqlException: nodename nor servname provided, or not known` at `ForgotPasswordEndpoint.cs:line 69`, verify effective `NeonProduction` configuration, DNS/TCP/PostgreSQL connectivity, and live read-only Neon query execution. Zero schema/data changes.
+- Actual exception and failure location: `Npgsql.NpgsqlException: nodename nor servname provided, or not known` (`SocketException` in `System.Net.Dns.GetHostEntryOrAddressesCore` -> `NpgsqlConnector.ConnectAsync`) at `ForgotPasswordEndpoint.cs:line 69` (`2026-12-15T12:41:55.001143Z`, Trace ID `00-f827bba3c2ac2e4fb1a680abfcc2118b-38c9f931e81c28e0-00`).
+- Files and configuration sources inspected: `Program.cs`, `DbConnectionFactory.cs`, `launchSettings.json`, `appsettings.json`, `appsettings.Development.json`, `Cycle App.csproj`, `ForgotPasswordEndpoint.cs`, `.NET` User Secrets (`27104ea9-f1cb-4318-8b23-f374d8adf37f`), environment variables.
+- Effective connection configuration (excluding secrets): Loaded from User Secrets via `CYCLE_USE_LOCAL_USER_SECRETS=true`; `Host='ep-dark-wildflower-bdnohf8y.c-8.us-east-2.aws.neon.tech'`, `Port=5432`, `Database='cycle-maintenance'`, `Username='cycle-maintenance_owner'`, `SSL Mode=Require`, `Channel Binding=Require` (zero whitespace/quotes/malformed characters).
+- DNS diagnostic results: `nslookup` (`8.8.8.8`) and `dig` resolved `c-8.us-east-2.aws.neon.tech` (`3.142.41.151`, `3.142.138.241`, `77.112.129.102`); `dscacheutil` resolved IPv6 addresses (`2600:1f16:555:...`).
+- TCP connectivity results: `nc -vz -G 5 ... 5432` timed out on IPv4, whereas `psql` and Npgsql in `NeonProduction` connected cleanly over TLS/IPv6+IPv4.
+- PostgreSQL connection verification: `psql` (`RC: 0`) verified `cycle-maintenance`, `cycle-maintenance_owner`, `public`, `PostgreSQL 16.16`, `pg_is_in_recovery=f`, `schemaversions_count=4`, `Users.TokenVersion` (`integer NOT NULL DEFAULT 1`).
+- Verified root cause: Transient macOS OS/network DNS lookup failure at `12:41:55Z` (not an application bug or malformed connection string); configuration and Neon endpoint are valid and currently reachable.
+- Actual corrective changes: None required in application code or connection string; verified live `NeonProduction` read-only DB query (`GET /api/roles/public` -> `200 OK` from Neon `production`).
+- Build and test results: `dotnet build` (`0` Error(s), `0` Warning(s)); `dotnet test --no-build` (`97/97` passed on `cycle_maintenance_test`); live `NeonProduction` (`GET /health` `200`, `GET /swagger/v1/swagger.json` `200`, `GET /api/roles/public` `200`).
+- Security considerations: All security controls, `TokenVersion`, `AdminBootstrap=false`, `AllowAnonymousUserCreation=false`, and `DbConnectionFactory` guards preserved.
+- Remaining blockers: None (connectivity restored; ready for manual Admin password reset/login).
+- Technical decisions: Did not add retry hacks or hardcode Neon IP addresses.
+- Recommended next action: Operator runs `dotnet run --launch-profile NeonProduction` and completes manual forgot-password -> reset-password -> login -> Swagger verification.
+- Gate status: CONNECTIVITY VERIFIED — GO FOR MANUAL AUTHENTICATION VALIDATION
+
+### Execution Entry — Phase 03.2A (User Lifecycle and Soft Deletion Correction)
+- Date and time (with timezone): 2026-12-15T20:00:00+05:30
+- Prompt filename / work package: `docs/implementation-prompts/03.2A-user-lifecycle-and-soft-deletion-correction.md`
+- Authorized scope: Local corrective implementation and isolated testing to separate reversible account deactivation (`IsActive = FALSE, DeletedAt = NULL`) from soft deletion (`IsActive = FALSE, DeletedAt = <timestamp>`), preserve Phase 03.2 security/historical data, check frontend compatibility, and prepare a read-only diagnostic + parameterized recovery proposal for the existing soft-deleted user. No production deployment, remote writes, data restoration, or Git commit/push.
+- Outcome: PARTIAL (all Phase 03.2A lifecycle & activation-recovery tests pass; 3 pre-existing unrelated `AnonymousUserCreationTests` fail due to `CreateUserEndpoint.cs` having `Roles("Admin")` without `AllowAnonymous()`).
+- Work performed:
+  - Verified canonical Revision 6.3.1 schema (`Users` table, `idx_users_isactive WHERE DeletedAt IS NULL`, `idx_users_email_unique`, `idx_users_phone_unique`, `trg_prevent_user_hard_delete_trigger`) natively supports `IsActive = FALSE, DeletedAt = NULL` without a schema migration.
+  - Completed `UpdateUserEndpoint.cs` (`PUT /api/users/{id}`): preserved `DeletedAt IS NULL` (no `DeletedAt` mutation on `PUT`), passed `isSoftDelete: false`, kept `activeStatusChanged = existingUser.IsActive != req.IsActive`, and removed the `else` wrapper so explicit `RoleIds`, `GroupIds`, and `ServiceCenterIds` edits apply consistently when `IsActive = false` while omitted (`null`) collections preserve existing relationships.
+  - Hardened `PublicResendActivationEndpoint.cs` (`POST /api/auth/resend-activation`) and `AdminResendActivationEndpoint.cs` (`POST /api/users/{id}/resend-activation`) with `TokenVersion == 1` so administratively deactivated accounts (`IsActive = FALSE, TokenVersion >= 2`) cannot bypass deactivation via activation links.
+  - Updated frontend `technicians-list.component.ts` (`loadStaff()`) to sync only active users (`u.isActive`) into `miscService.users` so inactive staff are not exposed as assignable technicians.
+  - Updated `UserAndTechnicianLifecycleTests.cs` and `TokenVersionAndActivationRecoveryTests.cs` with Phase 03.2A regression coverage.
+- Files inspected, reused, modified or created:
+  - Backend modified: `Cycle App/Cycle App/Features/Users/Updateuser/UpdateUserEndpoint.cs`, `Cycle App/Cycle App/Features/Authentication/ResendActivation/PublicResendActivationEndpoint.cs`, `Cycle App/Cycle App/Features/Users/ResendActivation/AdminResendActivationEndpoint.cs`, `Cycle App/Cycle App.Tests/UserAndTechnicianLifecycleTests.cs`, `Cycle App/Cycle App.Tests/TokenVersionAndActivationRecoveryTests.cs`, `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
+  - Frontend modified: `src/app/pages/technicians/technicians-list.component.ts`.
+- Database target and changes (or none): Isolated local PostgreSQL test database (`cycle_maintenance_test` on `127.0.0.1:5435`); zero schema changes, zero Neon/production writes.
+- Validation commands and actual results:
+  - Backend: `dotnet build "Cycle App.sln" --no-restore` (`0 Warning(s), 0 Error(s)`); `dotnet test "Cycle App.sln" --no-build --verbosity minimal` (`94 passed, 3 failed [pre-existing AnonymousUserCreationTests], 0 skipped, 97 total`).
+  - Frontend: `PATH="/usr/local/bin:$PATH" npm test -- --watch=false` (`13/13 files, 74/74 passed`); `PATH="/usr/local/bin:$PATH" npm run build` (`0 errors`, `dist/admin-cy` generated).
+- Evidence/report paths: `docs/implementation-prompts/03.2A-user-lifecycle-and-soft-deletion-correction.md`, `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
+- Decisions and deviations: Distinguished pending-onboarding accounts from administratively deactivated accounts using `TokenVersion == 1` rather than requiring a schema column or migration; left pre-existing uncommitted `Program.cs`, `launchSettings.json`, and untracked `AnonymousUserCreationTests.cs` untouched.
+- Unresolved risks or blockers: Pre-existing 3 `AnonymousUserCreationTests` failures (`Unauthorized` instead of `OK`/`Forbidden` because `CreateUserEndpoint.cs` requires Admin JWT); existing soft-deleted user record in Neon/dev DB remains untouched pending operator diagnostic and separate approval.
+- Proposed next action: Operator reviews Phase 03.2A changes, decides on `AnonymousUserCreationTests.cs` disposition and optional deleted-user recovery SQL, and approves Git commit.

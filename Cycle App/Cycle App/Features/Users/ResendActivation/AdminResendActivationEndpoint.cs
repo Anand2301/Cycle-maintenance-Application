@@ -89,7 +89,7 @@ public class AdminResendActivationEndpoint : EndpointWithoutRequest<AdminResendA
         try
         {
             const string lockUserSql = """
-                SELECT Id, FirstName, Email, IsActive, DeletedAt
+                SELECT Id, FirstName, Email, IsActive, DeletedAt, TokenVersion
                 FROM Users
                 WHERE Id = @UserId
                 FOR UPDATE;
@@ -112,7 +112,7 @@ public class AdminResendActivationEndpoint : EndpointWithoutRequest<AdminResendA
                 return;
             }
 
-            if (user.DeletedAt.HasValue)
+            if (user.DeletedAt.HasValue || (!user.IsActive && user.TokenVersion != 1))
             {
                 await transaction.RollbackAsync(ct);
                 await this.SendErrorAsync(
@@ -216,5 +216,6 @@ public class AdminResendActivationEndpoint : EndpointWithoutRequest<AdminResendA
         public string? Email { get; set; }
         public bool IsActive { get; set; }
         public DateTime? DeletedAt { get; set; }
+        public int TokenVersion { get; set; }
     }
 }

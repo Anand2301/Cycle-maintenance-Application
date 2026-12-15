@@ -1,4 +1,4 @@
-﻿{
+{
   "$schema": "https://json.schemastore.org/launchsettings.json",
   "profiles": {
     "http": {
@@ -17,6 +17,19 @@
       "applicationUrl": "https://localhost:7167;http://localhost:5277",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development"
+      }
+    },
+    "NeonProduction": {
+      "commandName": "Project",
+      "dotnetRunMessages": true,
+      "launchBrowser": false,
+      "applicationUrl": "http://localhost:5277",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Production",
+        "CYCLE_USE_LOCAL_USER_SECRETS": "true",
+        "CYCLE_ENABLE_SWAGGER": "true",
+        "CYCLE_ENABLE_PUBLIC_ROLES": "true",
+        "DevelopmentAuth__AllowAnonymousUserCreation": "false"
       }
     }
   }

@@ -346,16 +346,26 @@ public class TokenVersionAndActivationRecoveryTests : IClassFixture<ApiIntegrati
         var (deletedId, deletedEmail, _) = await CreateAndLoginUserAsync(adminClient, "Technician", isActive: false);
         Assert.Equal(HttpStatusCode.NoContent, (await adminClient.DeleteAsync($"/api/users/{deletedId}")).StatusCode);
 
+        var (deactivatedId, deactivatedEmail, _) = await CreateAndLoginUserAsync(adminClient, "Technician", isActive: true);
+        Assert.Equal(HttpStatusCode.OK, (await adminClient.PutAsJsonAsync($"/api/users/{deactivatedId}", new
+        {
+            FirstName = "DeactivatedTech",
+            Email = deactivatedEmail,
+            PhoneNumber = $"+919{Random.Shared.Next(100000000, 999999999)}",
+            IsActive = false
+        })).StatusCode);
+
         // 1. Non-Admin rejected on Admin resend endpoint
         Assert.Equal(HttpStatusCode.Forbidden, (await techClient.PostAsync($"/api/users/{pendingId}/resend-activation", null)).StatusCode);
 
-        // 2. Admin resend rejects active & deleted accounts with 409, missing with 404
+        // 2. Admin resend rejects active, deleted, & administratively deactivated accounts with 409, missing with 404
         Assert.Equal(HttpStatusCode.NotFound, (await adminClient.PostAsync($"/api/users/{Guid.NewGuid()}/resend-activation", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await adminClient.PostAsync($"/api/users/{deletedId}/resend-activation", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await adminClient.PostAsync($"/api/users/{deactivatedId}/resend-activation", null)).StatusCode);
 
-        // 3. Public resend returns identical generic 200 OK for nonexistent, active, deleted, and eligible accounts
+        // 3. Public resend returns identical generic 200 OK for nonexistent, active, deleted, and deactivated accounts
         var anonClient = customFactory.CreateClient();
-        foreach (var email in new[] { "nonexistent_x99@example.com", adminEmail, deletedEmail })
+        foreach (var email in new[] { "nonexistent_x99@example.com", adminEmail, deletedEmail, deactivatedEmail })
         {
             var r = await anonClient.PostAsJsonAsync("/api/auth/resend-activation", new PublicResendActivationRequest { Email = email });
             Assert.Equal(HttpStatusCode.OK, r.StatusCode);

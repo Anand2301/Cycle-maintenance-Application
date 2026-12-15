@@ -194,7 +194,7 @@ public class UpdateUserEndpoint
                 currentRoleNames,
                 newRoleNames,
                 req.IsActive,
-                isSoftDelete: !req.IsActive,
+                isSoftDelete: false,
                 removedServiceCenterIds,
                 ct);
 
@@ -215,7 +215,9 @@ public class UpdateUserEndpoint
             var rolesChanged = resolvedRoles is not null &&
                 !new HashSet<string>(currentRoleNames, StringComparer.OrdinalIgnoreCase)
                     .SetEquals(newRoleNames);
-            var incrementTokenVersion = !req.IsActive || rolesChanged;
+            var activeStatusChanged = existingUser.IsActive != req.IsActive;
+
+            var incrementTokenVersion = activeStatusChanged || rolesChanged;
 
             const string updateUserSql = """
                 UPDATE Users
@@ -225,7 +227,6 @@ public class UpdateUserEndpoint
                     Email = @Email,
                     PhoneNumber = @PhoneNumber,
                     IsActive = @IsActive,
-                    DeletedAt = CASE WHEN @IsActive THEN NULL ELSE NOW() END,
                     TokenVersion = TokenVersion + CASE WHEN @IncrementTokenVersion THEN 1 ELSE 0 END,
                     UpdatedAt = NOW()
                 WHERE Id = @Id
@@ -258,7 +259,7 @@ public class UpdateUserEndpoint
 
             if (!req.IsActive)
             {
-                // Consistent administrative soft-deactivation: revoke unused tokens and preserve relationships.
+                // Reversible deactivation: revoke unused tokens; preserve relationships unless explicitly edited.
                 await connection.ExecuteAsync(
                     new CommandDefinition(
                         "UPDATE UserTokens SET UsedAt = NOW() WHERE UserId = @UserId AND UsedAt IS NULL;",
@@ -266,81 +267,79 @@ public class UpdateUserEndpoint
                         transaction: transaction,
                         cancellationToken: ct));
             }
-            else
+
+            if (resolvedRoles is not null)
             {
-                if (resolvedRoles is not null)
+                await connection.ExecuteAsync(
+                    new CommandDefinition(
+                        "DELETE FROM UserRoles WHERE UserId = @UserId;",
+                        new { UserId = userId },
+                        transaction: transaction,
+                        cancellationToken: ct));
+
+                const string insertRoleSql = """
+                    INSERT INTO UserRoles (Id, UserId, RoleId, CreatedAt)
+                    VALUES (gen_random_uuid(), @UserId, @RoleId, NOW());
+                    """;
+
+                foreach (var role in resolvedRoles)
                 {
                     await connection.ExecuteAsync(
                         new CommandDefinition(
-                            "DELETE FROM UserRoles WHERE UserId = @UserId;",
-                            new { UserId = userId },
+                            insertRoleSql,
+                            new { UserId = userId, RoleId = role.Id },
                             transaction: transaction,
                             cancellationToken: ct));
-
-                    const string insertRoleSql = """
-                        INSERT INTO UserRoles (Id, UserId, RoleId, CreatedAt)
-                        VALUES (gen_random_uuid(), @UserId, @RoleId, NOW());
-                        """;
-
-                    foreach (var role in resolvedRoles)
-                    {
-                        await connection.ExecuteAsync(
-                            new CommandDefinition(
-                                insertRoleSql,
-                                new { UserId = userId, RoleId = role.Id },
-                                transaction: transaction,
-                                cancellationToken: ct));
-                    }
                 }
+            }
 
-                if (resolvedGroupIds is not null)
+            if (resolvedGroupIds is not null)
+            {
+                await connection.ExecuteAsync(
+                    new CommandDefinition(
+                        "DELETE FROM UserGroups WHERE UserId = @UserId;",
+                        new { UserId = userId },
+                        transaction: transaction,
+                        cancellationToken: ct));
+
+                const string insertGroupSql = """
+                    INSERT INTO UserGroups (Id, UserId, GroupId, CreatedAt)
+                    VALUES (gen_random_uuid(), @UserId, @GroupId, NOW());
+                    """;
+
+                foreach (var groupId in resolvedGroupIds)
                 {
                     await connection.ExecuteAsync(
                         new CommandDefinition(
-                            "DELETE FROM UserGroups WHERE UserId = @UserId;",
-                            new { UserId = userId },
+                            insertGroupSql,
+                            new { UserId = userId, GroupId = groupId },
                             transaction: transaction,
                             cancellationToken: ct));
-
-                    const string insertGroupSql = """
-                        INSERT INTO UserGroups (Id, UserId, GroupId, CreatedAt)
-                        VALUES (gen_random_uuid(), @UserId, @GroupId, NOW());
-                        """;
-
-                    foreach (var groupId in resolvedGroupIds)
-                    {
-                        await connection.ExecuteAsync(
-                            new CommandDefinition(
-                                insertGroupSql,
-                                new { UserId = userId, GroupId = groupId },
-                                transaction: transaction,
-                                cancellationToken: ct));
-                    }
                 }
+            }
 
-                if (resolvedServiceCenters is not null)
+            if (resolvedServiceCenters is not null)
+            {
+                await connection.ExecuteAsync(
+                    new CommandDefinition(
+                        "DELETE FROM UserServiceCenters WHERE UserId = @UserId;",
+                        new { UserId = userId },
+                        transaction: transaction,
+                        cancellationToken: ct));
+
+                const string insertScSql = """
+                    INSERT INTO UserServiceCenters (Id, UserId, ServiceCenterId, IsPrimary, AssignedAt)
+                    VALUES (gen_random_uuid(), @UserId, @ServiceCenterId, @IsPrimary, NOW());
+                    """;
+
+                foreach (var sc in resolvedServiceCenters)
                 {
                     await connection.ExecuteAsync(
                         new CommandDefinition(
-                            "DELETE FROM UserServiceCenters WHERE UserId = @UserId;",
-                            new { UserId = userId },
+                            insertScSql,
+                            new { UserId = userId, ServiceCenterId = sc.Id, sc.IsPrimary },
                             transaction: transaction,
                             cancellationToken: ct));
-
-                    const string insertScSql = """
-                        INSERT INTO UserServiceCenters (Id, UserId, ServiceCenterId, IsPrimary, AssignedAt)
-                        VALUES (gen_random_uuid(), @UserId, @ServiceCenterId, @IsPrimary, NOW());
-                        """;
-
-                    foreach (var sc in resolvedServiceCenters)
-                    {
-                        await connection.ExecuteAsync(
-                            new CommandDefinition(
-                                insertScSql,
-                                new { UserId = userId, ServiceCenterId = sc.Id, sc.IsPrimary },
-                                transaction: transaction,
-                                cancellationToken: ct));
-                    }
                 }
             }
 

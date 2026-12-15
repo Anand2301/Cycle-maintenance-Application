@@ -1,4 +1,5 @@
 
+using System.Net;
 using System.Text;
 using System.Threading.RateLimiting;
 using Cycle_App.Common.Errors;
@@ -13,6 +14,12 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
+
+if (!builder.Environment.IsDevelopment() &&
+    string.Equals(Environment.GetEnvironmentVariable("CYCLE_USE_LOCAL_USER_SECRETS"), "true", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Configuration.AddUserSecrets<Program>(optional: true);
+}
 
 // FastEndpoints + Swagger (Swagger middleware enabled in Development/Testing only)
 builder.Services
@@ -88,6 +95,22 @@ builder.Services.AddRateLimiter(options =>
             {
                 PermitLimit = 10,
                 Window = TimeSpan.FromMinutes(15),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+    });
+
+    options.AddPolicy("PublicRolesPolicy", httpContext =>
+    {
+        var remoteIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var partitionKey = $"{httpContext.Request.Path}:{remoteIp}";
+
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey,
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 30,
+                Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0,
                 AutoReplenishment = true
             });
@@ -323,8 +346,44 @@ app.UseFastEndpoints(c =>
         ApiErrorFactory.FromValidationFailures(ctx, failures, statusCode);
 });
 
-if (isDevOrTest)
+var swaggerOptIn = string.Equals(
+    Environment.GetEnvironmentVariable("CYCLE_ENABLE_SWAGGER"),
+    "true",
+    StringComparison.OrdinalIgnoreCase);
+
+var configuredUrls = Environment.GetEnvironmentVariable("ASPNETCORE_URLS") ?? string.Empty;
+var hasWildcardListener =
+    configuredUrls.Contains("0.0.0.0", StringComparison.OrdinalIgnoreCase) ||
+    configuredUrls.Contains("+", StringComparison.Ordinal) ||
+    configuredUrls.Contains("*", StringComparison.Ordinal);
+
+if (isDevOrTest || (swaggerOptIn && !hasWildcardListener))
 {
+    if (!isDevOrTest)
+    {
+        app.Use(async (context, next) =>
+        {
+            if (context.Request.Path.StartsWithSegments("/swagger", StringComparison.OrdinalIgnoreCase))
+            {
+                var remoteIp = context.Connection.RemoteIpAddress;
+                var isLoopbackRemote = remoteIp is null || IPAddress.IsLoopback(remoteIp);
+                var reqHost = context.Request.Host.Host;
+                var isLoopbackHost =
+                    string.Equals(reqHost, "localhost", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(reqHost, "127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(reqHost, "::1", StringComparison.OrdinalIgnoreCase);
+
+                if (!isLoopbackRemote || !isLoopbackHost)
+                {
+                    context.Response.StatusCode = StatusCodes.Status404NotFound;
+                    return;
+                }
+            }
+
+            await next(context);
+        });
+    }
+
     app.UseSwaggerGen();
 }
 
