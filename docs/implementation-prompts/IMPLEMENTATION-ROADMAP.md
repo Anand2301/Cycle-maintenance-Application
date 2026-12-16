@@ -708,3 +708,58 @@ Include the roadmap update in the final execution report, with its exact path. D
   - **Pre-Existing Frontend Issues (for Phase 09.4):** `NG0100: ExpressionChangedAfterItHasBeenCheckedError` logged on `/customers/:id`, `/bicycles/:id`, and `/technicians/:id`; `/services` lacks search/filter `<input>` controls in `main`.
   - **Staff vs Customer Account Population Concern:** `GET /api/users` and `GET /api/users/workload` query `Users WHERE DeletedAt IS NULL` without filtering `UserType = 'Staff'` (`144` `UserType = 'Customer'` rows present in `5435`, contributing to the `225,018`-byte / `2,711`-row workload payload); evaluate separately if customer identities should be excluded from `/technicians`.
   - **Phase 09.4 Readiness:** Approved and ready to proceed upon operator go-ahead.
+
+
+### Execution Entry — Phase 09.4 (Frontend Optimization and Session Caching)
+- Date and time (with timezone): 2026-12-16T12:50:00+05:30
+- Prompt filename / work package: `docs/implementation-prompts/09.4-frontend-optimization-and-session-caching.md`
+- Authorized scope: Verify Phase 09.3 backend commit `640db4f` on `feature/phase-03-canonical-backend`; migrate all applicable Angular pages in `/Users/shyamsv/Desktop/cycle` (`resetpassword`, baseline `186ef06`) to Phase 09.3 APIs (`dashboard/summary`, `paged=true` tickets/cycles, bounded `misc/customers`, `users/workload`), implement identity-scoped `SessionCacheService` with mutation invalidation, fix `NG0100` detail-page errors, and verify desktop/mobile in isolated Chrome DevTools. Zero backend edits, zero migrations, zero NeonProduction access, zero commits/pushes, zero Phase 09.5 execution.
+- Outcome: PARTIAL (all frontend migrations, `SessionCacheService`, `87/87` Vitest specs, `tsc`, `ng build`, `103/103` backend regression, and live Chrome DevTools request-count / desktop-mobile / Technician role-switch checks passed; `evaluate_script` timed out on a permission prompt so browser JS `PerformanceResourceTiming` byte/duration telemetry and 1 remaining `NG0100` in `_ServiceFormComponent` carry forward to Phase 09.5).
+- Work performed:
+  - Verified Phase 09.3 backend commit `640db4f` (`feat(phase-09.3): consolidate dashboard, paged tickets/cycles, bounded customer lookup, and staff workload APIs`) on `feature/phase-03-canonical-backend`.
+  - Added typed models in `src/app/models/api.models.ts` and created `src/app/services/session-cache.service.ts` (identity/role/facility-scoped, `shareReplay(1)` coalescing, error eviction, stale in-flight rejection, LRU=25 bounded search, synchronous `AuthService.clearAuthState()` clearing).
+  - Migrated `MiscService`, `DashboardService`, `TicketService`, `CycleService`, `CustomerService`, `UserService` with paged/bounded/workload methods and mutation invalidation matrix.
+  - Migrated `ServiceDashboardComponent` (+ `ServiceActivityWidget`, `TodayScheduleWidget`, `ServiceTodayJobsWidget`) to 2 initial GETs, single 4-card KPI strip, IST date presets (`today`, `7d`, `month`, `custom` max 90 days), `ServicesListComponent` to lazy server pagination (`pageSize=20`) + debounced search + 9-status facet pills, `ServiceFormComponent` to debounced bounded customer typeahead + edit hydration, `CustomersListComponent` / `CustomerDetailComponent`, `BicyclesListComponent` / `BicycleDetailComponent`, and `TechniciansListComponent` / `TechnicianDetailComponent` (`GET /api/users/workload` + `assigneeId` scoped tickets), eliminating `NG0100` on all 3 detail pages.
+  - Verified in isolated Chrome DevTools (`127.0.0.1:4201` -> `127.0.0.1:5288` -> fresh `127.0.0.1:5436` controlled 150-ticket snapshot) at `1440×900` and `390×844` (10 business pages reduced from `34` to `14` warm initial GETs), then restored `public/config.json` and cleaned up `5288`/`4201`/`5436`.
+  - Created all 7 deliverables under `docs/audit-reports/phase-09.4/`.
+- Files inspected, reused, modified or created:
+  - Frontend modified (`18` files): `src/app/models/api.models.ts`, `src/app/common/services/auth.service.ts`, `src/app/services/{misc,dashboard,ticket,cycle,customer,user}.service.ts`, `src/app/pages/service-dashboard/{service-dashboard,service-activity,today-schedule,service-today-jobs}.component.ts`, `src/app/pages/services-mgmt/{services-list,service-form}.component.ts`, `src/app/pages/customers/{customers-list,customer-detail}.component.ts`, `src/app/pages/bicycles/{bicycles-list,bicycle-detail}.component.ts`, `src/app/pages/bicycles/bicycles-list.component.spec.ts`, `src/app/pages/technicians/{technicians-list,technician-detail}.component.ts`, `src/app/pages/technicians/technicians-list.component.spec.ts`.
+  - Frontend created (`2` files): `src/app/services/session-cache.service.ts`, `src/app/services/phase094-optimization.spec.ts`.
+  - Backend docs created (`7` files): `docs/audit-reports/phase-09.4/{PREFLIGHT_AND_CONSUMER_MIGRATION_MAP,FRONTEND_IMPLEMENTATION_REPORT,SESSION_CACHE_AND_INVALIDATION_REPORT,BROWSER_NETWORK_COMPARISON,DESKTOP_MOBILE_UI_VERIFICATION,FRONTEND_TEST_AND_REGRESSION_REPORT,PHASE_09_5_PERFORMANCE_HANDOFF}.md`.
+  - Backend docs modified (`1` file): `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
+- Database target and changes (or none): Ephemeral disposable PostgreSQL 16 on `127.0.0.1:5436` created and destroyed after browser verification; `5435` used for `dotnet test`; `5277` (`NeonProduction`) untouched.
+- Validation commands and actual results:
+  - Frontend: `npx tsc --noEmit` (`0` errors); `NODE_OPTIONS="--localstorage-file=/tmp/vitest-localstorage" npm test -- --watch=false` (`87/87` passed across 14 files); `npm run build` (`0` errors).
+  - Backend (unchanged): `dotnet test "Cycle App.sln" --verbosity minimal` (`103/103` passed, `0` failed, `0` skipped, `29s`).
+- Evidence/report paths: `docs/audit-reports/phase-09.4/` (7 files), `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
+- Decisions and deviations: Preserved `StatsWidget` for demo `pages/dashboard/dashboard.ts` only; preserved legacy array methods on `TicketService`, `CycleService`, and `MiscService` until post-09.5 retirement; kept `GET /api/users` + `GET /api/users/workload` joined by `userId` without inferring `userType` from email/name.
+- Unresolved risks or blockers: Browser `evaluate_script` permission timeout prevented JS `PerformanceResourceTiming` byte/duration capture (deferred to 09.5); `_ServiceFormComponent` `customerOptions` `NG0100` deferred to 09.5 polish.
+- Proposed next action: Operator reviews Phase 09.4 changes/reports and approves local frontend commit + Phase 09.5 end-to-end performance certification.
+
+### Execution Entry — Phase 09.4 Local Git Commit Approval (Frontend + Documentation)
+- Date and time (with timezone): 2026-12-16T12:56:41+05:30
+- Prompt filename / work package: `Phase 09.4 — Local Git Commit Approval`
+- Authorized scope: Verify `640db4f` on `feature/phase-03-canonical-backend` and `186ef06` baseline on `resetpassword`; stage and commit approved Phase 09.4 frontend changes (`be1ea42`) and backend documentation/reports using explicit paths; record remaining Phase 09.5 verification requirements; preserve `PARTIAL` verdict; zero pushes, zero NeonProduction access, zero Phase 09.5 execution.
+- Outcome: PARTIAL (local frontend commit `be1ea42` created on `resetpassword`; `PARTIAL` verdict preserved until Phase 09.5 final certification).
+- Work performed:
+  - Verified backend commit `640db4f` intact with zero unauthorized backend source changes.
+  - Scanned complete frontend diff (`22` modified files + `2` new files) and verified zero credentials, tokens, temporary configs, disposable DB files, or build artifacts.
+  - Created local frontend commit `be1ea42` (`feat(phase-09.4): integrate optimized APIs, server-side pagination, and session caching`) on `resetpassword` (`24` files).
+  - Recorded all 10 remaining Phase 09.5 verification requirements:
+    1. `ServiceFormComponent` `customerOptions` and `isLoadingCustomers` `NG0100` correction.
+    2. Browser re-verification of `ServicesListComponent` signal fixes.
+    3. Complete cold-cache and warm-cache request-count measurements.
+    4. Full HAR or equivalent browser byte and timing measurements.
+    5. Desktop, laptop, tablet, mobile and small-mobile verification across all applicable business pages.
+    6. Mobile topbar overlap correction.
+    7. Cache permission and service-centre scope isolation.
+    8. Staff versus customer directory population review.
+    9. All outstanding Phase 09.3A backend automated test gaps.
+    10. Final mutation invalidation and regression verification.
+- Files inspected, reused, modified or created:
+  - Frontend committed (`24` files, `be1ea42`): `src/app/common/services/auth.service.ts`, `src/app/models/api.models.ts`, `src/app/pages/bicycles/{bicycle-detail,bicycles-list}.component.ts`, `src/app/pages/bicycles/bicycles-list.component.spec.ts`, `src/app/pages/customers/{customer-detail,customers-list}.component.ts`, `src/app/pages/service-dashboard/{service-activity,service-dashboard,service-today-jobs,today-schedule}.component.ts`, `src/app/pages/services-mgmt/{service-form,services-list}.component.ts`, `src/app/pages/technicians/{technician-detail,technicians-list}.component.ts`, `src/app/pages/technicians/technicians-list.component.spec.ts`, `src/app/services/{customer,cycle,dashboard,misc,ticket,user}.service.ts`, `src/app/services/phase094-optimization.spec.ts`, `src/app/services/session-cache.service.ts`.
+  - Backend documentation committed (`9` files): `docs/implementation-prompts/09.4-frontend-optimization-and-session-caching.md`, `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`, and `docs/audit-reports/phase-09.4/{PREFLIGHT_AND_CONSUMER_MIGRATION_MAP,FRONTEND_IMPLEMENTATION_REPORT,SESSION_CACHE_AND_INVALIDATION_REPORT,BROWSER_NETWORK_COMPARISON,DESKTOP_MOBILE_UI_VERIFICATION,FRONTEND_TEST_AND_REGRESSION_REPORT,PHASE_09_5_PERFORMANCE_HANDOFF}.md`.
+- Database target and changes (or none): None.
+- Validation commands and actual results: `git diff` secret scan (`NO_SENSITIVE_MATCHES_IN_DIFF`); frontend commit `be1ea42` verified; backend documentation commit verified.
+- Evidence/report paths: `docs/audit-reports/phase-09.4/` (7 files), `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
+- Proposed next action: Await operator approval before starting Phase 09.5 end-to-end performance certification.

@@ -1,0 +1,29 @@
+# Phase 09.4 — Frontend Implementation Report
+
+## 1. File-by-File Changes (`/Users/shyamsv/Desktop/cycle`)
+| File | Summary |
+|---|---|
+| `src/app/models/api.models.ts` | Added `DashboardPreset`, `DashboardPeriodMetadata`, `DashboardActivityBucket`, `DashboardIntakeQueueItem`, extended `DashboardSummaryResponse`, `PagedTicketsResponse`, `TicketQueryParams`, `PagedCyclesResponse`, `CycleQueryParams`, `UserWorkloadDto`, and `brand`/`bicycleType`/`isActive`/`updatedAt` on `Cycle`. |
+| `src/app/services/session-cache.service.ts` | **New** zero-HTTP session-memory cache scoped by `${userId}:${role}:${facility}` and `sessionGeneration`, with `shareReplay(1)` coalescing, error eviction, stale in-flight rejection, bounded LRU (`maxEntries`), and dirty flags. |
+| `src/app/common/services/auth.service.ts` | Wired `SessionCacheService.setScope(...)` on startup/login and synchronous `SessionCacheService.clearAll()` on `clearAuthState()` (`logout` / `handleSessionExpired`). |
+| `src/app/services/misc.service.ts` | Migrated `getRoles`, `getUsers`, `getStatuses`, `getPriorities`, `getGroups`, `getCustomerCycles` to `SessionCacheService`; added bounded `searchCustomers(search, limit=50)` with LRU=25 and targeted invalidation helpers. |
+| `src/app/services/dashboard.service.ts` | Added `getSummary(preset, from, to)` and `markSummaryDirty()` / `consumeSummaryDirty()`. |
+| `src/app/services/ticket.service.ts` | Added `getTicketsPaged(query)` (`paged=true`, `pageSize=20`); removed hidden `getTickets()` call from `createTicket`; wired workload & dashboard/history invalidation on ticket mutations. |
+| `src/app/services/cycle.service.ts` | Added `getCyclesPaged(query)` (`paged=true`, `pageSize=20`, preserving `isActive=false`); wired `misc:customerCycles` & dashboard invalidation on mutations. |
+| `src/app/services/customer.service.ts` | Added `isActive` query forwarding and `misc:customersSearch` / `misc:customerCycles` / dashboard invalidation on mutations. |
+| `src/app/services/user.service.ts` | Cached `getUsers()`, added `getWorkload()` (`GET /api/users/workload`), invalidated `users:directory` / `users:workload` / `misc:users` on user mutations (not on `resendActivation`). |
+| `src/app/pages/service-dashboard/service-dashboard.component.ts` (+ 3 widgets) | Consolidated to 2 initial GETs (`summary` + `dashboard/tickets`), single 4-card KPI strip, IST date presets (`today`, `7d`, `month`, `custom` 90-day validation) with `switchMap` cancellation, zero-filled `ServiceActivityWidget`, and independent `TodayScheduleWidget` (`intakeQueue`). |
+| `src/app/pages/services-mgmt/services-list.component.ts` | Enabled PrimeNG lazy server pagination (`pageSize=20`), debounced search, 9-status facet pills, priority/technician filters, and cached `statuses`/`priorities`/`misc/users` only. Fixed `_ServicesListComponent` `NG0100` by converting `priorityFilterOptions` and `technicianFilterOptions` to `signal()`. |
+| `src/app/pages/services-mgmt/service-form.component.ts` | Removed `loadAllLookups()`; added debounced (`300ms`) bounded `searchCustomers(..., 50)` typeahead, `CustomerService.getCustomerById` edit hydration, and inactive-cycle fallback preservation. |
+| `src/app/pages/customers/customers-list.component.ts` & `customer-detail.component.ts` | Switched list to paged `/api/customers` (`pageSize=20`, `All/Active/Inactive`, debounced search); switched detail to 3 scoped GETs + lazy history tab; fixed `NG0100` via `signal()` + `switchMap`. |
+| `src/app/pages/bicycles/bicycles-list.component.ts` & `bicycle-detail.component.ts` | Switched list to paged `/api/cycles?paged=true` (`pageSize=20`, `All/Active/Inactive`, lazy customer modal lookup); switched detail to 2 scoped GETs + lazy history tab; fixed `NG0100` via `signal()` + `switchMap`. |
+| `src/app/pages/technicians/technicians-list.component.ts` & `technician-detail.component.ts` | Switched list to `GET /api/users` + `GET /api/users/workload` with explicit workload error banner; switched detail to `GET /api/tickets?paged=true&assigneeId=...`; fixed `NG0100` via `signal()` + `switchMap`. |
+| `src/app/pages/bicycles/bicycles-list.component.spec.ts`, `technicians-list.component.spec.ts`, `src/app/services/phase094-optimization.spec.ts` | Updated 2 component specs for paged/workload contracts and added 7 new Phase 09.4 unit/integration specs. |
+
+## 2. `NG0100` Root Causes & Staff Population Review
+- **Detail Pages (`CustomerDetailComponent`, `BicycleDetailComponent`, `TechnicianDetailComponent`):** Previously mutated plain component properties inside async `.subscribe()` callbacks after Angular's initial check. Migrating to `signal()` state + `route.paramMap.pipe(switchMap(...))` eliminated all `NG0100` errors on all 3 detail routes (verified in Chrome DevTools).
+- **Remaining `NG0100` Note:** During browser verification, `_ServicesListComponent` (`priorityFilterOptions`) and `_ServiceFormComponent` (`customerOptions`) logged `NG0100` when dropdown options mutated synchronously in-frame; `_ServicesListComponent` `priorityFilterOptions`/`technicianFilterOptions` were converted to `signal()` post-capture (verified in Vitest/build). `_ServiceFormComponent` `customerOptions` signal conversion remains a minor polish item for 09.5.
+- **Staff vs Customer Population:** Inspected backend `GetUserResponse.cs` — `GET /api/users` does **not** expose `userType` in its DTO. Per Phase 09.4 rules, frontend does not infer staff vs customer from email/name and preserves `GET /api/users` + `GET /api/users/workload` joined by `userId`.
+
+## 3. Remaining Risks
+- `GET /api/users/workload` payload scales linearly with total non-deleted `Users` rows (`225,018 B` at `2,711` rows in `5435`). Excluding `UserType='Customer'` or paginating `/api/users` remains a backend decision for post-09.5 if user count grows significantly.
