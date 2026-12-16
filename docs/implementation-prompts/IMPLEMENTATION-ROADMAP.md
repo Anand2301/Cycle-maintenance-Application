@@ -602,3 +602,109 @@ Include the roadmap update in the final execution report, with its exact path. D
 - Decisions and deviations: Left untracked prompt files (`03.2B-user-lifecycle-frontend-integration.md`, `03.2C-user-activation-state-and-lifecycle-finalization.md`) unstaged unless separately requested; no remote push executed.
 - Unresolved risks or blockers: None for Phase 03.2.
 - Proposed next action: Await operator instruction before resuming or starting subsequent phases.
+
+### Execution Entry — Phase 09.1 (Comprehensive Page-Wise API and Dashboard Audit)
+- Date and time (with timezone): 2026-12-15T23:25:00+05:30
+- Prompt filename / work package: `docs/implementation-prompts/09.1-comprehensive-page-wise-api-and-dashboard-audit.md`
+- Authorized scope: Read-only audit of all frontend routes, pages, widgets, Angular services, backend FastEndpoints routes, Dapper SQL queries, and network call patterns; draft page-wise dashboard designs and API optimization proposals. Zero application source edits, zero database writes, zero commits/pushes.
+- Outcome: PARTIAL (all static route/widget/endpoint/SQL audits, 7 audit deliverables, proposed dashboard designs, and optimization proposals completed; live browser byte/timing measurements on routes outside Phase 03.2C's `/admin/login`, `/technicians`, `/services/new` were not re-executed because port `5277` is bound to an external `NeonProduction` listener and Phase 09.1 prohibits config/fixture edits).
+- Work performed:
+  - Inventoried `32` registered route entries (`19` unique routed pages) in `/Users/shyamsv/Desktop/cycle/src/app/app.routes.ts` and `47` runtime backend endpoints (`45` FastEndpoints in `Features/` + `2` minimal endpoints).
+  - Identified `10` unused backend endpoints already built for pagination/scoping/dashboard (`GET /api/dashboard/tickets`, `GET /api/customers`, `GET /api/customers/{id}`, `GET /api/tickets/assigned`, `GET /api/customers/{id}/service-history`, `GET /api/cycles/{id}/service-history`, etc.).
+  - Documented major over-fetching patterns: `ServiceDashboardComponent` calling `GET /api/tickets` + `4` `misc/*` endpoints while duplicating `StatsWidget` cards; `ServicesListComponent` calling `7` GETs on init and repeating all `7` on every mutation; `CustomersListComponent` ignoring paginated `GET /api/customers`; `CustomerDetail`, `BicycleDetail`, `TechnicianDetail`, and `TechniciansList` downloading full `GET /api/tickets` (max 100 rows) for client-side filtering/counting.
+  - Created all 7 audit deliverables under `docs/audit-reports/phase-09.1/`.
+- Files inspected, reused, modified or created:
+  - Created: `docs/audit-reports/phase-09.1/FRONTEND_PAGE_INVENTORY.md`, `PAGE_WISE_DATA_REQUIREMENTS.md`, `API_ENDPOINT_INVENTORY.md`, `FRONTEND_API_MAPPING.md`, `API_NETWORK_BASELINE.md`, `DASHBOARD_DESIGN_DRAFT.md`, `API_OPTIMIZATION_PROPOSAL.md`.
+  - Modified: `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
+- Database target and changes (or none): None (zero DB queries or writes).
+- Validation commands and actual results: Read-only source inspections (`grep`, `read_file`, `git status -s`); zero source files modified in either repository.
+- Evidence/report paths: `docs/audit-reports/phase-09.1/` (7 files) and `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
+- Decisions and deviations: Proposed `09.2` (design approval) → `09.3` (backend consolidation/pagination) → `09.4` (frontend integration) → `09.5` (measured verification) without overwriting existing roadmap phase IDs.
+- Unresolved risks or blockers: Full per-route runtime byte/timing baseline across all authenticated routes requires an isolated local test server on a non-conflicting port with read-only browser capture.
+- Proposed next action: Operator reviews Phase 09.1 deliverables and approves Phase 09.2 dashboard designs, metric definitions, and optimization scope.
+
+### Execution Entry — Phase 09.2 (Dashboard and Page-Wise Data Requirements Specification)
+- Date and time (with timezone): 2026-12-15T23:35:00+05:30
+- Prompt filename / work package: `docs/implementation-prompts/09.2-dashboard-and-page-wise-data-requirements-specification.md`
+- Authorized scope: Documentation-only specification of page-wise dashboard designs, canonical metric dictionary (`Asia/Kolkata`), API contracts, frontend caching/request budgets, acceptance test plan, and Phase 09.3–09.5 sequence using all 10 approved decisions and Phase 09.1 evidence. Zero source edits, zero DB writes, zero commits/pushes.
+- Outcome: PARTIAL (all 7 Phase 09.2 specification documents completed and reconciled against source; full per-route runtime byte/timing baseline capture remains deferred to pre-09.3 isolated test run because port `5277` is bound to external `NeonProduction`).
+- Work performed:
+  - Reconciled `32` route entries (`20` unique routed components), `47` FastEndpoints + `1` `/health` (`48` total routes), and all `9` seeded canonical `Statuses` (`dbcreation/cycle_maintenance_final_schema.sql:2737-2746`), identifying that `GetDashboardSummaryEndpoint` omitted `On Hold`, `Quality Check`, `Ready for Collection`, and `Delivered`.
+  - Specified `Asia/Kolkata` date preset boundaries (`Today`, `Last 7 days`, `This month`, `Custom`), `OpenQueue` (`s.IsTerminal = FALSE`), `pageSize = 20` default, `GET /api/tickets` `PagedTicketsResponse` + scoped filters, `GET /api/cycles` pagination, `GET /api/users/workload`, and `MiscService` session caching/invalidation.
+  - Created all 7 specification documents under `docs/audit-reports/phase-09.2/`.
+- Files inspected, reused, modified or created:
+  - Created: `docs/audit-reports/phase-09.2/APPROVED_REQUIREMENTS_AND_DECISION_REGISTER.md`, `DASHBOARD_AND_PAGE_DESIGN_SPECIFICATION.md`, `METRIC_DICTIONARY_AND_DATE_FILTERS.md`, `PAGE_WISE_DATA_AND_API_CONTRACTS.md`, `FRONTEND_INTEGRATION_AND_CACHE_PLAN.md`, `BASELINE_AND_ACCEPTANCE_TEST_PLAN.md`, `PHASE_09_IMPLEMENTATION_SEQUENCE.md`.
+  - Modified: `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
+- Database target and changes (or none): None (zero DB queries or writes).
+- Validation commands and actual results: Read-only source/schema inspections; zero application source modifications in either repository.
+- Evidence/report paths: `docs/audit-reports/phase-09.2/` (7 files) and `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
+- Decisions and deviations: Recommended keeping 4-card dashboard KPI strip as snapshot/lifetime while scoping Activity Chart to selected IST date preset; recommended coordinated wrapper migration for `GET /api/tickets` and `GET /api/cycles`.
+- Unresolved risks or blockers: Isolated runtime byte/timing baseline for non-03.2C routes must be captured on a separate local port before Phase 09.3 code edits.
+- Proposed next action: Operator reviews Phase 09.2 deliverables, confirms the 3 non-blocking contract details, and approves Phase 09.3 implementation.
+
+
+### Execution Entry — Phase 09.3 (Backend API Consolidation and SQL Optimization)
+- Date and time (with timezone): 2026-12-16T06:03:00+05:30
+- Prompt filename / work package: `docs/implementation-prompts/09.3-backend-api-consolidation-and-sql-optimization.md`
+- Authorized scope: Capture pre-edit isolated runtime and SQL `EXPLAIN (ANALYZE, BUFFERS)` baseline; implement four approved backend endpoint extensions (`GET /api/dashboard/summary`, `GET /api/tickets`, `GET /api/cycles`, `GET /api/misc/customers`) and one new Admin-only workload endpoint (`GET /api/users/workload`); preserve full legacy compatibility and authorization/lifecycle guards; produce Phase 09.3 audit/comparison/handoff deliverables. Zero frontend edits, zero schema migrations, zero Neon production contact, zero commits/pushes.
+- Outcome: PASS (all 5 backend endpoints implemented and verified; `103/103` backend tests and `80/80` frontend Vitest specs + `tsc` + `ng build` pass; pre-edit and post-edit API + SQL `EXPLAIN` comparisons completed on isolated `127.0.0.1:5288` + `cycle_maintenance_test` at `127.0.0.1:5435`). Note on 09.1/09.2 deferred baseline: isolated HTTP/API and PostgreSQL `EXPLAIN (ANALYZE, BUFFERS)` baselines were resolved and captured before edits; live browser capture on `127.0.0.1:4201` timed out after 60s on the interactive `execute_url` permission prompt, so browser-level transfer/decoded bytes per Angular route remain for Phase 09.5.
+- Work performed:
+  - Seeded disposable `p093` fixture set (`130` active tickets across all 9 canonical statuses, `3` soft-deleted tickets, zero-job/pending/inactive/deleted staff, multi-center assignments, and IST boundary timestamps) and captured pre-edit API + SQL `EXPLAIN (ANALYZE, BUFFERS)` baseline.
+  - Extended `GetDashboardSummaryEndpoint` with `Asia/Kolkata` date presets (`today`, `7d` default, `month`, `custom` max 90 inclusive days), all 9 statuses reconciled (`OpenQueueTickets` via `s.IsTerminal = FALSE`, `OtherOpenTickets`, `UnexpectedStatusTickets`), zero-filled IST `Activity` series, and oldest-first `IntakeQueue` (max 10, PII masked for non-Admin), preserving legacy `AssignedTickets` semantics for Technician/Employee.
+  - Extended `GetTicketsEndpoint` & `GetTicketsResponse` with `paged=true` opt-in (`PagedTicketsResponse`, default `pageSize=20`, max `100`), `customerId`/`cycleId`/`assigneeId` filters, `403` guard on cross-assignee queries by non-Admin, and `RepeatableRead` faceted `statusCounts` across all 9 canonical statuses, preserving legacy raw array without `paged=true`.
+  - Extended `GetCyclesEndpoint`, `GetCyclesRequest`, & `GetCycleResponse` with `paged=true` opt-in (`PagedCyclesResponse`, default `pageSize=20`, max `100`, `RepeatableRead` snapshot), preserving legacy raw array without `paged=true`.
+  - Extended `Features/Misc/GetCustomers/GetCustomersEndpoint` with opt-in bounded typeahead (`search` or `limit`, default `50`, max `100`), preserving full active array when no parameters are supplied.
+  - Added Admin-only `GET /api/users/workload` (`GetUsersWorkloadEndpoint`) returning `[{ userId, activeJobs, completedJobs }]` via single grouped `LEFT JOIN` matching `GET /api/users` non-deleted population.
+  - Added `Phase093ConsolidationAndSqlTests` (5 integration test suites) and captured post-edit API + SQL `EXPLAIN` comparisons.
+- Files inspected, reused, modified or created:
+  - Modified: `Cycle App/Cycle App/Features/DashBoards/GetSummary/GetDashboardSummaryEndpoint.cs`, `Cycle App/Cycle App/Features/Tickets/GetTickets/GetTicketsEndpoint.cs`, `Cycle App/Cycle App/Features/Tickets/GetTickets/GetTicketsResponse.cs`, `Cycle App/Cycle App/Features/Cycles/GetCycle/GetCyclesEndpoint.cs`, `Cycle App/Cycle App/Features/Cycles/GetCycle/GetCyclesRequest.cs`, `Cycle App/Cycle App/Features/Cycles/GetCycle/GetCycleResponse.cs`, `Cycle App/Cycle App/Features/Misc/GetCustomers/GetCustomersEndpoint.cs`, `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
+  - Created: `Cycle App/Cycle App/Features/Users/GetWorkload/GetUsersWorkloadEndpoint.cs`, `Cycle App/Cycle App.Tests/Phase093ConsolidationAndSqlTests.cs`, `docs/audit-reports/phase-09.3/ISOLATED_NETWORK_AND_SQL_BASELINE.md`, `BACKEND_API_CONTRACTS_AND_COMPATIBILITY.md`, `BACKEND_IMPLEMENTATION_REPORT.md`, `SQL_PERFORMANCE_COMPARISON.md`, `BACKEND_TEST_AND_SECURITY_REPORT.md`, `PHASE_09_4_FRONTEND_HANDOFF.md`.
+- Database target and changes (or none): Local `cycle_maintenance_test` (`127.0.0.1:5435`) only; zero schema migrations/DDL. Disposable `p093` unlocked tickets (`103`), cycles (`12`), customers (`7`), and users (`6`) soft-deleted; `30` completed (`IsLocked=TRUE`) `p093` tickets preserved by `trg_enforce_ticket_completion_lock`.
+- Validation commands and actual results:
+  - Backend: `dotnet build "Cycle App.sln" --verbosity minimal` (`0` errors, `0` warnings); `dotnet test "Cycle App.sln" --verbosity minimal` (`103/103` passed, `0` failed, `0` skipped, `30s`).
+  - Frontend (unchanged): `NODE_OPTIONS="--localstorage-file=/tmp/vitest-localstorage" npm test -- --watch=false` (`80/80` passed across 13 files); `npx tsc --noEmit` (`0` errors); `npm run build` (`0` errors).
+- Evidence/report paths: `docs/audit-reports/phase-09.3/` (6 files) and `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
+- Decisions and deviations: Preserved opt-in `paged=true` on `GET /api/tickets` and `GET /api/cycles`, and opt-in `search`/`limit` on `GET /api/misc/customers`, so existing frontend consumers continue working until Phase 09.4 migration; matched `GET /api/users/workload` to `GET /api/users` (`Users WHERE DeletedAt IS NULL`).
+- Unresolved risks or blockers: None for Phase 09.3 backend scope.
+- Proposed next action: Operator reviews Phase 09.3 deliverables and approves Phase 09.4 frontend integration and session caching.
+
+
+### Execution Entry — Phase 09.3A (Backend Verification and Baseline Recovery)
+- Date and time (with timezone): 2026-12-16T12:12:00+05:30
+- Prompt filename / work package: `docs/implementation-prompts/09.3A-backend-verification-and-baseline-recovery.md`
+- Authorized scope: Reconcile Phase 09.3 dataset count drift, recover the missing pre-edit browser baseline using an isolated Git worktree of backend `b5aae4c` and frontend `186ef06` against a fresh disposable PostgreSQL instance (`127.0.0.1:5436`), run controlled apples-to-apples API comparisons, investigate the `225,018`-byte workload payload, audit `Phase093ConsolidationAndSqlTests.cs` coverage, verify config restoration, and run full backend/frontend regression suites. Zero application source edits, zero migrations, zero commits/pushes, zero Phase 09.4 work.
+- Outcome: PASS (browser baseline recovered across all 12 routes/actions on `b5aae4c` + `186ef06`; controlled `5436` API comparison and contract assertions passed; `103/103` backend tests and `80/80` frontend Vitest specs + `tsc` + `ng build` passed; temporary worktree, `5436` DB, and frontend `config.json` cleaned up).
+- Work performed:
+  - Reconciled 09.3 dataset drift (`1,315` -> `1,382` tickets, `2,554` -> `2,711` users) to `dotnet test` inserting non-deleted rows into shared `cycle_maintenance_test` (`5435`) between pre/post runs.
+  - Created fresh disposable PostgreSQL 16 on `127.0.0.1:5436` (`cycle_maintenance_final_schema.sql` + `20261214_01..04` + secondary center + controlled `150`-ticket / `55`-cycle / `28`-customer / `16`-user snapshot) and detached worktree `/tmp/p093a_backend_b5aae4c` (`b5aae4c`).
+  - Captured live Chrome DevTools network baseline on `http://127.0.0.1:4201` (`186ef06` -> `5289` `b5aae4c`) across `/admin/login`, Sign In -> `/services`, `/`, `/services`, `/services/new` (+ customer select), `/customers`, `/customers/:id`, `/bicycles`, `/bicycles/:id`, `/technicians`, `/technicians/:id`, and `/service-history`.
+  - Ran identical 5-run HTTP/API comparison and contract assertions for `b5aae4c` (`5289`) vs Phase 09.3 (`5288`) against `5436`.
+  - Documented root cause of `225,018`-byte `/api/users/workload` payload (`2,711` rows in `5435` including `144` `UserType='Customer'` rows and accumulated `dotnet test` `Staff` rows; accuracy benefit vs payload size).
+  - Mapped all approved Phase 09.3 acceptance criteria to `Phase093ConsolidationAndSqlTests.cs` and documented missing xUnit assertions/gaps.
+  - Created all 4 deliverables under `docs/audit-reports/phase-09.3A/`.
+- Files inspected, reused, modified or created:
+  - Created: `docs/audit-reports/phase-09.3A/BASELINE_RECOVERY_REPORT.md`, `CONTROLLED_API_PERFORMANCE_COMPARISON.md`, `ACCEPTANCE_CRITERIA_TEST_MAPPING.md`, `PHASE_09_3_FINAL_CLOSURE_REPORT.md`.
+  - Modified: `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
+- Database target and changes (or none): Ephemeral disposable PostgreSQL 16 on `127.0.0.1:5436` created and destroyed after verification; `5435` used read-only for `dotnet test`; `5277` (`NeonProduction`) untouched.
+- Validation commands and actual results:
+  - Backend: `dotnet test "Cycle App.sln" --verbosity minimal` (`103/103` passed, `0` failed, `0` skipped, `34s`).
+  - Frontend (unchanged): `NODE_OPTIONS="--localstorage-file=/tmp/vitest-localstorage" npm test -- --watch=false` (`80/80` passed across 13 files); `npx tsc --noEmit` (`0` errors); `npm run build` (`0` errors).
+- Evidence/report paths: `docs/audit-reports/phase-09.3A/` (4 files), `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
+- Decisions and deviations: Preserved `Phase093ConsolidationAndSqlTests.cs` unchanged during 09.3A audit and documented optional xUnit gap closures for 09.5/pre-commit.
+- Unresolved risks or blockers: None for Phase 09.3 closure.
+- Proposed next action: Operator approves Phase 09.3 local commit and Phase 09.4 frontend optimization.
+
+
+### Execution Entry — Phase 09.3 & 09.3A Final Closure & Git Checkpoint
+- Date and time (with timezone): 2026-12-16T12:16:00+05:30
+- Prompt filename / work package: `Phase 09.3 & 09.3A Local Git Commit Approval`
+- Authorized scope: Verify clean diff and secret-free compliance, record final Phase 09.3 & 09.3A closure summary, and create the approved local Git commit on `feature/phase-03-canonical-backend` without pushing, migrating, or starting Phase 09.4.
+- Outcome: PASS — Ready for Phase 09.4 (Frontend Optimization & Session Caching).
+- Closure Summary:
+  - **Recovered Browser Baseline (`b5aae4c` + `186ef06` on `5436`):** Captured across all 12 routes/actions (`/admin/login` 0 GETs, Sign In → `/services` 8 calls, `/` 6 calls / `98,997 B` tickets, `/services` 7 calls, `/services/new` 6 init + 1 on customer select, `/customers` 1, `/customers/:id` 3, `/bicycles` 2, `/bicycles/:id` 2, `/technicians` 4, `/technicians/:id` 2, `/service-history` 1).
+  - **Controlled API Benchmark (`5436` identical 150-ticket snapshot):** `GET /api/tickets?paged=true` `19,841 B` (`-79.9%` vs legacy `98,697 B`, `6.76 ms`); `customerId`-scoped `6,202 B` (`-93.7%`); `cycleId`-scoped `3,231 B` (`-96.7%`); `GET /api/cycles?paged=true` `8,015 B` (`-63.4%` on 55 rows, `-98.2%` on >1k rows, `1.42 ms`); `GET /api/users/workload` `1,335 B` (`1.09 ms`).
+  - **Regression Results:** Backend `dotnet test` **`103/103`** passed; Frontend Vitest **`80/80`** passed, `npx tsc --noEmit` `0` errors, `npm run build` `0` errors.
+  - **Remaining Automated Test Coverage Gaps (for Phase 09.5):** Explicit xUnit assertions in `Phase093ConsolidationAndSqlTests.cs` for `customerId`/`cycleId`/`priorityId`/`serviceCenterId`/`search`/`sortBy` on `/api/tickets`, `isActive`/`search`/`customerId` on `/api/cycles`, `preset=month`, `%`/`_` escaping in `/api/misc/customers`, and `Cancelled`/deleted exclusions in `/api/users/workload`.
+  - **Pre-Existing Frontend Issues (for Phase 09.4):** `NG0100: ExpressionChangedAfterItHasBeenCheckedError` logged on `/customers/:id`, `/bicycles/:id`, and `/technicians/:id`; `/services` lacks search/filter `<input>` controls in `main`.
+  - **Staff vs Customer Account Population Concern:** `GET /api/users` and `GET /api/users/workload` query `Users WHERE DeletedAt IS NULL` without filtering `UserType = 'Staff'` (`144` `UserType = 'Customer'` rows present in `5435`, contributing to the `225,018`-byte / `2,711`-row workload payload); evaluate separately if customer identities should be excluded from `/technicians`.
+  - **Phase 09.4 Readiness:** Approved and ready to proceed upon operator go-ahead.

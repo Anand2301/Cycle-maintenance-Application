@@ -67,3 +67,12 @@ public class GetTicketResponse
     public string? UDF9 { get; set; }
     public string? UDF10 { get; set; }
 }
+
+public class PagedTicketsResponse
+{
+    public List<GetTicketResponse> Items { get; set; } = new();
+    public int TotalCount { get; set; }
+    public Dictionary<string, int> StatusCounts { get; set; } = new();
+    public int Page { get; set; }
+    public int PageSize { get; set; }
+}

@@ -28,3 +28,11 @@ public class GetCyclesResponse
 
     public DateTime? UpdatedAt { get; set; }
 }
+
+public class PagedCyclesResponse
+{
+    public List<GetCyclesResponse> Items { get; set; } = new();
+    public int TotalCount { get; set; }
+    public int Page { get; set; }
+    public int PageSize { get; set; }
+}

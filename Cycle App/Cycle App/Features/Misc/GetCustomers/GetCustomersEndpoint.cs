@@ -5,8 +5,11 @@ using FastEndpoints;
 namespace Cycle_App.Features.Misc.GetCustomers;
 
 public class GetCustomersEndpoint
-    : EndpointWithoutRequest<List<GetCustomersEndpoint.Response>>
+    : Endpoint<GetCustomersEndpoint.Request, List<GetCustomersEndpoint.Response>>
 {
+    private const int DefaultTypeaheadLimit = 50;
+    private const int MaxTypeaheadLimit = 100;
+
     private readonly IDbConnectionFactory _dbConnectionFactory;
 
     public GetCustomersEndpoint(
@@ -22,9 +25,25 @@ public class GetCustomersEndpoint
     }
 
     public override async Task HandleAsync(
+        Request req,
         CancellationToken ct)
     {
-        using var connection = _dbConnectionFactory.CreateConnection();
+        var hasSearchParam = HttpContext.Request.Query.ContainsKey("search");
+        var isBoundedMode = hasSearchParam || req.Limit.HasValue;
+
+        if (isBoundedMode && req.Limit.HasValue && (req.Limit.Value < 1 || req.Limit.Value > MaxTypeaheadLimit))
+        {
+            AddError(r => r.Limit, $"Limit must be between 1 and {MaxTypeaheadLimit}.");
+            ThrowIfAnyErrors();
+        }
+
+        var searchPattern = string.IsNullOrWhiteSpace(req.Search)
+            ? null
+            : $"%{req.Search.Trim()}%";
+
+        var limit = isBoundedMode ? (req.Limit ?? DefaultTypeaheadLimit) : (int?)null;
+
+        await using var connection = await _dbConnectionFactory.CreateOpenConnectionAsync(ct);
 
         const string sql = """
             SELECT
@@ -36,14 +55,32 @@ public class GetCustomersEndpoint
             FROM CustomerProfiles
             WHERE IsActive = TRUE
               AND DeletedAt IS NULL
-            ORDER BY Name;
+              AND (
+                  @Search IS NULL
+                  OR Name ILIKE @Search
+                  OR PhoneNumber ILIKE @Search
+                  OR COALESCE(Email, '') ILIKE @Search
+                  OR COALESCE(CustomerCode, '') ILIKE @Search
+              )
+            ORDER BY Name ASC, Id ASC
+            LIMIT @Limit;
             """;
 
-        var customers = await connection.QueryAsync<Response>(sql);
+        var customers = await connection.QueryAsync<Response>(
+            new CommandDefinition(
+                sql,
+                new { Search = searchPattern, Limit = limit },
+                cancellationToken: ct));
 
         await Send.OkAsync(
             customers.ToList(),
             ct);
+    }
+
+    public class Request
+    {
+        public string? Search { get; set; }
+        public int? Limit { get; set; }
     }
 
     public new class Response
