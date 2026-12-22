@@ -1,0 +1,1153 @@
+{
+  "capturedAt": "2026-12-16T09:06:40.104Z",
+  "baseline": {
+    "label": "baseline",
+    "login": {
+      "reqCount": 8,
+      "transferBytes": 105130,
+      "reqs": [
+        {
+          "method": "POST",
+          "path": "/api/auth/login",
+          "status": 200,
+          "bytes": 974
+        },
+        {
+          "method": "GET",
+          "path": "/api/tickets",
+          "status": 200,
+          "bytes": 96209
+        },
+        {
+          "method": "GET",
+          "path": "/api/misc/roles",
+          "status": 200,
+          "bytes": 678
+        },
+        {
+          "method": "GET",
+          "path": "/api/misc/users",
+          "status": 200,
+          "bytes": 1536
+        },
+        {
+          "method": "GET",
+          "path": "/api/misc/statuses",
+          "status": 200,
+          "bytes": 787
+        },
+        {
+          "method": "GET",
+          "path": "/api/misc/priorities",
+          "status": 200,
+          "bytes": 436
+        },
+        {
+          "method": "GET",
+          "path": "/api/misc/groups",
+          "status": 200,
+          "bytes": 650
+        },
+        {
+          "method": "GET",
+          "path": "/api/misc/customers",
+          "status": 200,
+          "bytes": 3860
+        }
+      ],
+      "ng0100": 0
+    },
+    "warmTotalGet": 32,
+    "warmStats": {
+      "/": {
+        "iterations": 10,
+        "reqCount": 6,
+        "reqCountsAll": [
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6
+        ],
+        "transferBytesMedian": 103199,
+        "decodedBytesMedian": 102034,
+        "p50Ms": 312.9,
+        "p95Ms": 315.7,
+        "ng0100": 0,
+        "sampleReqs": [
+          {
+            "method": "GET",
+            "path": "/api/tickets",
+            "status": 200,
+            "bytes": 96200
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/customers",
+            "status": 200,
+            "bytes": 3860
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/users",
+            "status": 200,
+            "bytes": 1536
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/statuses",
+            "status": 200,
+            "bytes": 787
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/priorities",
+            "status": 200,
+            "bytes": 436
+          },
+          {
+            "method": "GET",
+            "path": "/api/dashboard/summary",
+            "status": 200,
+            "bytes": 387
+          }
+        ]
+      },
+      "/services": {
+        "iterations": 10,
+        "reqCount": 7,
+        "reqCountsAll": [
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7
+        ],
+        "transferBytesMedian": 104147,
+        "decodedBytesMedian": 102781,
+        "p50Ms": 312,
+        "p95Ms": 315.6,
+        "ng0100": 0,
+        "sampleReqs": [
+          {
+            "method": "GET",
+            "path": "/api/tickets",
+            "status": 200,
+            "bytes": 96200
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/roles",
+            "status": 200,
+            "bytes": 678
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/users",
+            "status": 200,
+            "bytes": 1536
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/statuses",
+            "status": 200,
+            "bytes": 787
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/priorities",
+            "status": 200,
+            "bytes": 436
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/groups",
+            "status": 200,
+            "bytes": 650
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/customers",
+            "status": 200,
+            "bytes": 3860
+          }
+        ]
+      },
+      "/services/new": {
+        "iterations": 10,
+        "reqCount": 6,
+        "reqCountsAll": [
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6
+        ],
+        "transferBytesMedian": 7947,
+        "decodedBytesMedian": 6790,
+        "p50Ms": 315.7,
+        "p95Ms": 324.5,
+        "ng0100": 0,
+        "sampleReqs": [
+          {
+            "method": "GET",
+            "path": "/api/misc/roles",
+            "status": 200,
+            "bytes": 678
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/users",
+            "status": 200,
+            "bytes": 1536
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/statuses",
+            "status": 200,
+            "bytes": 787
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/priorities",
+            "status": 200,
+            "bytes": 436
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/groups",
+            "status": 200,
+            "bytes": 650
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/customers",
+            "status": 200,
+            "bytes": 3860
+          }
+        ]
+      },
+      "/customers": {
+        "iterations": 10,
+        "reqCount": 1,
+        "reqCountsAll": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "transferBytesMedian": 3860,
+        "decodedBytesMedian": 3667,
+        "p50Ms": 313.5,
+        "p95Ms": 314.9,
+        "ng0100": 0,
+        "sampleReqs": [
+          {
+            "method": "GET",
+            "path": "/api/misc/customers",
+            "status": 200,
+            "bytes": 3860
+          }
+        ]
+      },
+      "/customers/:id": {
+        "iterations": 10,
+        "reqCount": 2,
+        "reqCountsAll": [
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "transferBytesMedian": 96604,
+        "decodedBytesMedian": 96203,
+        "p50Ms": 309.8,
+        "p95Ms": 314.6,
+        "ng0100": 10,
+        "sampleReqs": [
+          {
+            "method": "GET",
+            "path": "/api/misc/customers/:id/cycles",
+            "status": 200,
+            "bytes": 404
+          },
+          {
+            "method": "GET",
+            "path": "/api/tickets",
+            "status": 200,
+            "bytes": 96200
+          }
+        ]
+      },
+      "/bicycles": {
+        "iterations": 10,
+        "reqCount": 2,
+        "reqCountsAll": [
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "transferBytesMedian": 25190,
+        "decodedBytesMedian": 24803,
+        "p50Ms": 313.2,
+        "p95Ms": 314.8,
+        "ng0100": 0,
+        "sampleReqs": [
+          {
+            "method": "GET",
+            "path": "/api/misc/customers",
+            "status": 200,
+            "bytes": 3860
+          },
+          {
+            "method": "GET",
+            "path": "/api/cycles",
+            "status": 200,
+            "bytes": 21330
+          }
+        ]
+      },
+      "/bicycles/:id": {
+        "iterations": 10,
+        "reqCount": 2,
+        "reqCountsAll": [
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "transferBytesMedian": 96953,
+        "decodedBytesMedian": 96558,
+        "p50Ms": 311.7,
+        "p95Ms": 314.3,
+        "ng0100": 10,
+        "sampleReqs": [
+          {
+            "method": "GET",
+            "path": "/api/cycles/:id/service-info",
+            "status": 200,
+            "bytes": 760
+          },
+          {
+            "method": "GET",
+            "path": "/api/tickets",
+            "status": 200,
+            "bytes": 96193
+          }
+        ]
+      },
+      "/technicians": {
+        "iterations": 10,
+        "reqCount": 4,
+        "reqCountsAll": [
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4
+        ],
+        "transferBytesMedian": 104821,
+        "decodedBytesMedian": 104032,
+        "p50Ms": 317.8,
+        "p95Ms": 319.4,
+        "ng0100": 0,
+        "sampleReqs": [
+          {
+            "method": "GET",
+            "path": "/api/users",
+            "status": 200,
+            "bytes": 7293
+          },
+          {
+            "method": "GET",
+            "path": "/api/tickets",
+            "status": 200,
+            "bytes": 96201
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/roles",
+            "status": 200,
+            "bytes": 678
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/groups",
+            "status": 200,
+            "bytes": 650
+          }
+        ]
+      },
+      "/technicians/:id": {
+        "iterations": 10,
+        "reqCount": 1,
+        "reqCountsAll": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "transferBytesMedian": 96200,
+        "decodedBytesMedian": 95991,
+        "p50Ms": 310.3,
+        "p95Ms": 314.2,
+        "ng0100": 10,
+        "sampleReqs": [
+          {
+            "method": "GET",
+            "path": "/api/tickets",
+            "status": 200,
+            "bytes": 96200
+          }
+        ]
+      },
+      "/service-history": {
+        "iterations": 10,
+        "reqCount": 1,
+        "reqCountsAll": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "transferBytesMedian": 242,
+        "decodedBytesMedian": 50,
+        "p50Ms": 308.8,
+        "p95Ms": 311.7,
+        "ng0100": 0,
+        "sampleReqs": [
+          {
+            "method": "GET",
+            "path": "/api/service-history?page=1&pageSize=20&sortBy=serviceDate&sortDirection=desc",
+            "status": 200,
+            "bytes": 242
+          }
+        ]
+      }
+    },
+    "hardReloads": {
+      "/": {
+        "reqCount": 6,
+        "transferBytes": 103199,
+        "durationMs": 1238.3,
+        "ng0100": 0,
+        "reqs": [
+          {
+            "method": "GET",
+            "path": "/api/tickets",
+            "status": 200,
+            "bytes": 96193
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/customers",
+            "status": 200,
+            "bytes": 3860
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/users",
+            "status": 200,
+            "bytes": 1536
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/statuses",
+            "status": 200,
+            "bytes": 787
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/priorities",
+            "status": 200,
+            "bytes": 436
+          },
+          {
+            "method": "GET",
+            "path": "/api/dashboard/summary",
+            "status": 200,
+            "bytes": 387
+          }
+        ]
+      },
+      "/services": {
+        "reqCount": 7,
+        "transferBytes": 104148,
+        "durationMs": 1214.1,
+        "ng0100": 0,
+        "reqs": [
+          {
+            "method": "GET",
+            "path": "/api/tickets",
+            "status": 200,
+            "bytes": 96201
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/roles",
+            "status": 200,
+            "bytes": 678
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/users",
+            "status": 200,
+            "bytes": 1536
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/statuses",
+            "status": 200,
+            "bytes": 787
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/priorities",
+            "status": 200,
+            "bytes": 436
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/groups",
+            "status": 200,
+            "bytes": 650
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/customers",
+            "status": 200,
+            "bytes": 3860
+          }
+        ]
+      },
+      "/technicians": {
+        "reqCount": 4,
+        "transferBytes": 104822,
+        "durationMs": 1213.3,
+        "ng0100": 0,
+        "reqs": [
+          {
+            "method": "GET",
+            "path": "/api/users",
+            "status": 200,
+            "bytes": 7293
+          },
+          {
+            "method": "GET",
+            "path": "/api/tickets",
+            "status": 200,
+            "bytes": 96201
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/roles",
+            "status": 200,
+            "bytes": 678
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/groups",
+            "status": 200,
+            "bytes": 650
+          }
+        ]
+      }
+    },
+    "interactive": null
+  },
+  "candidate": {
+    "label": "candidate",
+    "login": {
+      "reqCount": 5,
+      "transferBytes": 23318,
+      "reqs": [
+        {
+          "method": "POST",
+          "path": "/api/auth/login",
+          "status": 200,
+          "bytes": 974
+        },
+        {
+          "method": "GET",
+          "path": "/api/misc/statuses",
+          "status": 200,
+          "bytes": 787
+        },
+        {
+          "method": "GET",
+          "path": "/api/misc/priorities",
+          "status": 200,
+          "bytes": 436
+        },
+        {
+          "method": "GET",
+          "path": "/api/misc/users",
+          "status": 200,
+          "bytes": 1536
+        },
+        {
+          "method": "GET",
+          "path": "/api/tickets?paged=true&page=1&pageSize=20&sortBy=createdAt&sortDir=asc",
+          "status": 200,
+          "bytes": 19585
+        }
+      ],
+      "ng0100": 0
+    },
+    "warmTotalGet": 12,
+    "warmStats": {
+      "/": {
+        "iterations": 10,
+        "reqCount": 2,
+        "reqCountsAll": [
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "transferBytesMedian": 13195,
+        "decodedBytesMedian": 12807,
+        "p50Ms": 313.5,
+        "p95Ms": 315,
+        "ng0100": 0,
+        "sampleReqs": [
+          {
+            "method": "GET",
+            "path": "/api/dashboard/summary?preset=7d",
+            "status": 200,
+            "bytes": 6866
+          },
+          {
+            "method": "GET",
+            "path": "/api/dashboard/tickets",
+            "status": 200,
+            "bytes": 6329
+          }
+        ]
+      },
+      "/services": {
+        "iterations": 10,
+        "reqCount": 1,
+        "reqCountsAll": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "transferBytesMedian": 19585,
+        "decodedBytesMedian": 19391,
+        "p50Ms": 314.9,
+        "p95Ms": 315.4,
+        "ng0100": 0,
+        "sampleReqs": [
+          {
+            "method": "GET",
+            "path": "/api/tickets?paged=true&page=1&pageSize=20&sortBy=createdAt&sortDir=asc",
+            "status": 200,
+            "bytes": 19585
+          }
+        ]
+      },
+      "/services/new": {
+        "iterations": 10,
+        "reqCount": 0,
+        "reqCountsAll": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "transferBytesMedian": 0,
+        "decodedBytesMedian": 0,
+        "p50Ms": 317.3,
+        "p95Ms": 319.6,
+        "ng0100": 0,
+        "sampleReqs": []
+      },
+      "/customers": {
+        "iterations": 10,
+        "reqCount": 1,
+        "reqCountsAll": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "transferBytesMedian": 6015,
+        "decodedBytesMedian": 5821,
+        "p50Ms": 313.7,
+        "p95Ms": 315.7,
+        "ng0100": 0,
+        "sampleReqs": [
+          {
+            "method": "GET",
+            "path": "/api/customers?page=1&pageSize=20",
+            "status": 200,
+            "bytes": 6015
+          }
+        ]
+      },
+      "/customers/:id": {
+        "iterations": 10,
+        "reqCount": 3,
+        "reqCountsAll": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ],
+        "transferBytesMedian": 8001,
+        "decodedBytesMedian": 7421,
+        "p50Ms": 312.8,
+        "p95Ms": 317.1,
+        "ng0100": 0,
+        "sampleReqs": [
+          {
+            "method": "GET",
+            "path": "/api/customers/:id",
+            "status": 200,
+            "bytes": 480
+          },
+          {
+            "method": "GET",
+            "path": "/api/cycles?paged=true&page=1&pageSize=20&customerId=:id",
+            "status": 200,
+            "bytes": 1396
+          },
+          {
+            "method": "GET",
+            "path": "/api/tickets?paged=true&page=1&pageSize=20&customerId=:id",
+            "status": 200,
+            "bytes": 6125
+          }
+        ]
+      },
+      "/bicycles": {
+        "iterations": 10,
+        "reqCount": 1,
+        "reqCountsAll": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "transferBytesMedian": 7933,
+        "decodedBytesMedian": 7739,
+        "p50Ms": 313.7,
+        "p95Ms": 315.5,
+        "ng0100": 0,
+        "sampleReqs": [
+          {
+            "method": "GET",
+            "path": "/api/cycles?paged=true&page=1&pageSize=20",
+            "status": 200,
+            "bytes": 7933
+          }
+        ]
+      },
+      "/bicycles/:id": {
+        "iterations": 10,
+        "reqCount": 2,
+        "reqCountsAll": [
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "transferBytesMedian": 4016,
+        "decodedBytesMedian": 3630,
+        "p50Ms": 312.3,
+        "p95Ms": 313.2,
+        "ng0100": 0,
+        "sampleReqs": [
+          {
+            "method": "GET",
+            "path": "/api/cycles/:id/service-info",
+            "status": 200,
+            "bytes": 760
+          },
+          {
+            "method": "GET",
+            "path": "/api/tickets?paged=true&page=1&pageSize=20&cycleId=:id",
+            "status": 200,
+            "bytes": 3256
+          }
+        ]
+      },
+      "/technicians": {
+        "iterations": 10,
+        "reqCount": 0,
+        "reqCountsAll": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "transferBytesMedian": 0,
+        "decodedBytesMedian": 0,
+        "p50Ms": 318.4,
+        "p95Ms": 319.8,
+        "ng0100": 0,
+        "sampleReqs": []
+      },
+      "/technicians/:id": {
+        "iterations": 10,
+        "reqCount": 1,
+        "reqCountsAll": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "transferBytesMedian": 19606,
+        "decodedBytesMedian": 19412,
+        "p50Ms": 312.6,
+        "p95Ms": 314.2,
+        "ng0100": 0,
+        "sampleReqs": [
+          {
+            "method": "GET",
+            "path": "/api/tickets?paged=true&page=1&pageSize=20&assigneeId=:id",
+            "status": 200,
+            "bytes": 19614
+          }
+        ]
+      },
+      "/service-history": {
+        "iterations": 10,
+        "reqCount": 1,
+        "reqCountsAll": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "transferBytesMedian": 242,
+        "decodedBytesMedian": 50,
+        "p50Ms": 310,
+        "p95Ms": 311,
+        "ng0100": 0,
+        "sampleReqs": [
+          {
+            "method": "GET",
+            "path": "/api/service-history?page=1&pageSize=20&sortBy=serviceDate&sortDirection=desc",
+            "status": 200,
+            "bytes": 242
+          }
+        ]
+      }
+    },
+    "hardReloads": {
+      "/": {
+        "reqCount": 2,
+        "transferBytes": 13195,
+        "durationMs": 1216.8,
+        "ng0100": 0,
+        "reqs": [
+          {
+            "method": "GET",
+            "path": "/api/dashboard/summary?preset=7d",
+            "status": 200,
+            "bytes": 6866
+          },
+          {
+            "method": "GET",
+            "path": "/api/dashboard/tickets",
+            "status": 200,
+            "bytes": 6329
+          }
+        ]
+      },
+      "/services": {
+        "reqCount": 4,
+        "transferBytes": 22344,
+        "durationMs": 1212.8,
+        "ng0100": 0,
+        "reqs": [
+          {
+            "method": "GET",
+            "path": "/api/misc/statuses",
+            "status": 200,
+            "bytes": 787
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/priorities",
+            "status": 200,
+            "bytes": 436
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/users",
+            "status": 200,
+            "bytes": 1536
+          },
+          {
+            "method": "GET",
+            "path": "/api/tickets?paged=true&page=1&pageSize=20&sortBy=createdAt&sortDir=asc",
+            "status": 200,
+            "bytes": 19585
+          }
+        ]
+      },
+      "/technicians": {
+        "reqCount": 4,
+        "transferBytes": 10148,
+        "durationMs": 1214.9,
+        "ng0100": 0,
+        "reqs": [
+          {
+            "method": "GET",
+            "path": "/api/users",
+            "status": 200,
+            "bytes": 7293
+          },
+          {
+            "method": "GET",
+            "path": "/api/users/workload",
+            "status": 200,
+            "bytes": 1527
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/roles",
+            "status": 200,
+            "bytes": 678
+          },
+          {
+            "method": "GET",
+            "path": "/api/misc/groups",
+            "status": 200,
+            "bytes": 650
+          }
+        ]
+      }
+    },
+    "interactive": {
+      "serviceFormDropdownReqs": [
+        "/api/misc/customers?search=&limit=50"
+      ],
+      "serviceFormNg0100": 0,
+      "serviceFormErrors": [],
+      "responsive": {
+        "desktop_1440x900": {
+          "/": {
+            "scrollWidth": 1440,
+            "innerWidth": 1440,
+            "overflowX": false,
+            "topbarBottom": 68,
+            "mainTop": 87,
+            "topbarClearancePx": 19,
+            "screenshot": "desktop_1440x900_dashboard.png"
+          },
+          "/services": {
+            "scrollWidth": 1440,
+            "innerWidth": 1440,
+            "overflowX": false,
+            "topbarBottom": 68,
+            "mainTop": 87,
+            "topbarClearancePx": 19,
+            "screenshot": "desktop_1440x900_services.png"
+          }
+        },
+        "laptop_1024x768": {
+          "/": {
+            "scrollWidth": 1024,
+            "innerWidth": 1024,
+            "overflowX": false,
+            "topbarBottom": 68,
+            "mainTop": 87,
+            "topbarClearancePx": 19,
+            "screenshot": "laptop_1024x768_dashboard.png"
+          },
+          "/services": {
+            "scrollWidth": 1024,
+            "innerWidth": 1024,
+            "overflowX": false,
+            "topbarBottom": 68,
+            "mainTop": 87,
+            "topbarClearancePx": 19,
+            "screenshot": "laptop_1024x768_services.png"
+          }
+        },
+        "tablet_768x1024": {
+          "/": {
+            "scrollWidth": 768,
+            "innerWidth": 768,
+            "overflowX": false,
+            "topbarBottom": 68,
+            "mainTop": 83,
+            "topbarClearancePx": 15,
+            "screenshot": "tablet_768x1024_dashboard.png"
+          },
+          "/services": {
+            "scrollWidth": 768,
+            "innerWidth": 768,
+            "overflowX": false,
+            "topbarBottom": 68,
+            "mainTop": 83,
+            "topbarClearancePx": 15,
+            "screenshot": "tablet_768x1024_services.png"
+          }
+        },
+        "mobile_390x844": {
+          "/": {
+            "scrollWidth": 390,
+            "innerWidth": 390,
+            "overflowX": false,
+            "topbarBottom": 68,
+            "mainTop": 83,
+            "topbarClearancePx": 15,
+            "screenshot": "mobile_390x844_dashboard.png"
+          },
+          "/services": {
+            "scrollWidth": 390,
+            "innerWidth": 390,
+            "overflowX": false,
+            "topbarBottom": 68,
+            "mainTop": 83,
+            "topbarClearancePx": 15,
+            "screenshot": "mobile_390x844_services.png"
+          }
+        },
+        "small_mobile_360x800": {
+          "/": {
+            "scrollWidth": 360,
+            "innerWidth": 360,
+            "overflowX": false,
+            "topbarBottom": 68,
+            "mainTop": 83,
+            "topbarClearancePx": 15,
+            "screenshot": "small_mobile_360x800_dashboard.png"
+          },
+          "/services": {
+            "scrollWidth": 360,
+            "innerWidth": 360,
+            "overflowX": false,
+            "topbarBottom": 68,
+            "mainTop": 83,
+            "topbarClearancePx": 15,
+            "screenshot": "small_mobile_360x800_services.png"
+          }
+        }
+      }
+    }
+  }
+}

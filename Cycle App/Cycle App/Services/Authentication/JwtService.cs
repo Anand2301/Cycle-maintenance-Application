@@ -67,4 +67,31 @@ public class JwtService : IJwtService
 
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
+
+    public string GenerateCustomerToken(
+        Guid customerId,
+        string customerName,
+        int tokenVersion = 1)
+    {
+        var claims = new List<Claim>
+        {
+            new(JwtRegisteredClaimNames.Sub, customerId.ToString()),
+            new(ClaimTypes.Name, customerName),
+            new("token_scope", "customer"),
+            new("ver", tokenVersion.ToString(CultureInfo.InvariantCulture)),
+            new(ClaimTypes.Role, "Customer")
+        };
+
+        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwtSettings.Secret));
+        var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
+
+        var token = new JwtSecurityToken(
+            issuer: _jwtSettings.Issuer,
+            audience: $"{_jwtSettings.Audience}:customer",
+            claims: claims,
+            expires: DateTime.UtcNow.AddMinutes(_jwtSettings.ExpirationMinutes),
+            signingCredentials: credentials);
+
+        return new JwtSecurityTokenHandler().WriteToken(token);
+    }
 }

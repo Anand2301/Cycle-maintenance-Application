@@ -23,7 +23,7 @@ public class GetCycleServiceInfoEndpoint
     public override void Configure()
     {
         Get("/api/cycles/{CycleId}/service-info");
-        Roles("Admin", "Employee", "Technician");
+        Roles("Admin", "Manager", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(

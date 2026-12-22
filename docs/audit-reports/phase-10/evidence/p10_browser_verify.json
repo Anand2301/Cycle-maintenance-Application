@@ -1,0 +1,59 @@
+{
+  "admin": {
+    "partsCount": 11,
+    "hasCreatedPart": true,
+    "responsive": {
+      "desktop_1440x900": {
+        "/catalogue/parts": {
+          "overflowX": false,
+          "scrollWidth": 1440,
+          "innerWidth": 1440,
+          "screenshot": "desktop_1440x900_parts.png"
+        },
+        "/catalogue/services": {
+          "overflowX": false,
+          "scrollWidth": 1440,
+          "innerWidth": 1440,
+          "screenshot": "desktop_1440x900_services.png"
+        }
+      },
+      "mobile_390x844": {
+        "/catalogue/parts": {
+          "overflowX": false,
+          "scrollWidth": 390,
+          "innerWidth": 390,
+          "screenshot": "mobile_390x844_parts.png"
+        },
+        "/catalogue/services": {
+          "overflowX": false,
+          "scrollWidth": 390,
+          "innerWidth": 390,
+          "screenshot": "mobile_390x844_services.png"
+        }
+      },
+      "small_mobile_360x800": {
+        "/catalogue/parts": {
+          "overflowX": false,
+          "scrollWidth": 360,
+          "innerWidth": 360,
+          "screenshot": "small_mobile_360x800_parts.png"
+        },
+        "/catalogue/services": {
+          "overflowX": false,
+          "scrollWidth": 360,
+          "innerWidth": 360,
+          "screenshot": "small_mobile_360x800_services.png"
+        }
+      }
+    }
+  },
+  "technician": {
+    "techMenuHasCatalogue": false,
+    "pathAfterBlocked": "/services",
+    "adminApiCallsByTech": [],
+    "miscServicesCalled": true,
+    "domContainsPrices": false
+  },
+  "ng0100Count": 0,
+  "consoleErrors": []
+}

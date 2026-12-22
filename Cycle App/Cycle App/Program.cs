@@ -6,11 +6,16 @@ using Cycle_App.Common.Errors;
 using Cycle_App.Data;
 using Cycle_App.Features.Tickets.CompleteTicket;
 using Cycle_App.Services.WhatsApp;
+using CycleMaintenance.Services.Accounts;
 using CycleMaintenance.Services.Authentication;
+using CycleMaintenance.Services.Billing;
+using CycleMaintenance.Services.ClientPortal;
 using CycleMaintenance.Services.Email;
+using CycleMaintenance.Services.PurchasesAndInventory;
 using FastEndpoints;
 using FastEndpoints.Swagger;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -35,6 +40,20 @@ builder.Services.AddScoped<IPasswordHasher, Argon2PasswordHasher>();
 builder.Services.AddScoped<IAccountActivationService, AccountActivationService>();
 builder.Services.AddScoped<IJwtService, JwtService>();
 builder.Services.AddSingleton<ICompletionTransactionHook, NoOpCompletionTransactionHook>();
+builder.Services.AddScoped<IInventoryValuationService, InventoryValuationService>();
+builder.Services.AddScoped<IJournalPostingService, JournalPostingService>();
+builder.Services.AddSingleton<IPurchasePostingHook, NoOpPurchasePostingHook>();
+builder.Services.AddScoped<IBillingJournalService, BillingJournalService>();
+builder.Services.AddScoped<ITicketPartStockService, TicketPartStockService>();
+builder.Services.AddSingleton<IBillingPostingHook, NoOpBillingPostingHook>();
+builder.Services.AddScoped<AccountsReportingService>();
+builder.Services.AddScoped<IExpensePostingService, ExpensePostingService>();
+builder.Services.AddSingleton<IExpensePostingHook, NoOpExpensePostingHook>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.TryAddScoped<ICustomerOtpSender, DisabledCustomerOtpSender>();
+builder.Services.AddScoped<CustomerOtpService>();
+builder.Services.AddScoped<CustomerNotificationService>();
+builder.Services.AddHostedService<ServiceReminderHostedService>();
 builder.Services.AddScoped<ITokenUserValidationService, TokenUserValidationService>();
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 builder.Services.AddScoped<IEmailService, EmailService>();
@@ -159,7 +178,7 @@ builder.Services
                 ValidIssuer = jwtSettings.Issuer,
 
                 ValidateAudience = true,
-                ValidAudience = jwtSettings.Audience,
+                ValidAudiences = new[] { jwtSettings.Audience, $"{jwtSettings.Audience}:customer" },
 
                 ValidateLifetime = true,
                 ClockSkew = TimeSpan.Zero,

@@ -77,7 +77,7 @@ public class UpdateCycleEndpoint : Endpoint<UpdateCycleRequest, GetCyclesRespons
     public override void Configure()
     {
         Put("/api/cycles/{id}");
-        Roles("Admin", "Employee", "Technician");
+        Roles("Admin", "Manager", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(UpdateCycleRequest req, CancellationToken ct)

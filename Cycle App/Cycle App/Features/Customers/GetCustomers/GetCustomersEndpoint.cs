@@ -27,7 +27,7 @@ public class GetCustomersEndpoint
     public override void Configure()
     {
         Get("/api/customers");
-        Roles("Admin", "Employee", "Technician");
+        Roles("Admin", "Manager", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(GetCustomersRequest req, CancellationToken ct)

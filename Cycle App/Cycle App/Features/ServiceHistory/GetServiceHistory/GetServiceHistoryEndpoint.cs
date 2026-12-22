@@ -55,7 +55,7 @@ public class GetServiceHistoryEndpoint : Endpoint<GetServiceHistoryRequest, Page
     public override void Configure()
     {
         Get("/api/service-history");
-        Roles("Admin", "Employee", "Technician");
+        Roles("Admin", "Manager", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(GetServiceHistoryRequest req, CancellationToken ct)

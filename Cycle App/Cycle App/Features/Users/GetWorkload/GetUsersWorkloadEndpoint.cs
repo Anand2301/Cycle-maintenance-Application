@@ -17,7 +17,7 @@ public class GetUsersWorkloadEndpoint
     public override void Configure()
     {
         Get("/api/users/workload");
-        Roles("Admin");
+        Roles("Admin", "Manager");
     }
 
     public override async Task HandleAsync(CancellationToken ct)

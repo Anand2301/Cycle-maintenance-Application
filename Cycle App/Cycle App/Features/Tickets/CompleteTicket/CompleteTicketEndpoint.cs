@@ -1,6 +1,8 @@
 using Cycle_App.Common.Errors;
 using Cycle_App.Data;
 using CycleMaintenance.Services.Authentication;
+using CycleMaintenance.Services.ClientPortal;
+using CycleMaintenance.Services.PurchasesAndInventory;
 using Dapper;
 using FastEndpoints;
 using FluentValidation;
@@ -82,21 +84,27 @@ public class CompleteTicketEndpoint : Endpoint<CompleteTicketRequest, CompleteTi
     private readonly IDbConnectionFactory _dbConnectionFactory;
     private readonly ICurrentUserService _currentUser;
     private readonly ICompletionTransactionHook _hook;
+    private readonly ITicketPartStockService _ticketPartStock;
+    private readonly CustomerNotificationService? _notifications;
 
     public CompleteTicketEndpoint(
         IDbConnectionFactory dbConnectionFactory,
         ICurrentUserService currentUser,
-        ICompletionTransactionHook hook)
+        ICompletionTransactionHook hook,
+        ITicketPartStockService ticketPartStock,
+        CustomerNotificationService? notifications = null)
     {
         _dbConnectionFactory = dbConnectionFactory;
         _currentUser = currentUser;
         _hook = hook;
+        _ticketPartStock = ticketPartStock;
+        _notifications = notifications;
     }
 
     public override void Configure()
     {
         Post("/api/tickets/{id}/complete");
-        Roles("Admin", "Employee", "Technician");
+        Roles("Admin", "Manager", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(CompleteTicketRequest req, CancellationToken ct)
@@ -220,15 +228,21 @@ public class CompleteTicketEndpoint : Endpoint<CompleteTicketRequest, CompleteTi
                     return;
                 }
 
-                if (!_currentUser.IsAdmin && lockedTicket.AssigneeId != _currentUser.UserId)
+                if (!_currentUser.IsAdmin)
                 {
-                    await transaction.RollbackAsync(ct);
-                    await this.SendErrorAsync(
-                        StatusCodes.Status403Forbidden,
-                        ErrorCodes.Forbidden,
-                        "You do not have permission to complete this ticket.",
-                        ct: ct);
-                    return;
+                    var allowed = _currentUser.IsManager
+                        ? await WorkshopScopeHelper.UserHasServiceCenterAsync(connection, transaction, _currentUser.UserId, lockedTicket.ServiceCenterId, ct)
+                        : lockedTicket.AssigneeId == _currentUser.UserId;
+                    if (!allowed)
+                    {
+                        await transaction.RollbackAsync(ct);
+                        await this.SendErrorAsync(
+                            StatusCodes.Status403Forbidden,
+                            ErrorCodes.Forbidden,
+                            "You do not have permission to complete this ticket.",
+                            ct: ct);
+                        return;
+                    }
                 }
 
                 var (currentStatus, statusFailure) = await TicketLifecycleHelper.ResolveStatusByIdAsync(
@@ -358,6 +372,15 @@ public class CompleteTicketEndpoint : Endpoint<CompleteTicketRequest, CompleteTi
                 var diagnosis = string.IsNullOrWhiteSpace(req.Diagnosis) ? null : req.Diagnosis.Trim();
                 var workPerformed = string.IsNullOrWhiteSpace(req.WorkPerformed) ? null : req.WorkPerformed.Trim();
                 var completionNotes = string.IsNullOrWhiteSpace(req.CompletionNotes) ? null : req.CompletionNotes.Trim();
+
+                await _ticketPartStock.ReleaseAllUnusedOnTerminalAsync(
+                    connection,
+                    transaction,
+                    ticketId,
+                    "ReleasedOnComplete",
+                    _currentUser.UserId,
+                    "Automatically released unused reserved parts on ticket completion",
+                    ct);
 
                 const string completeTicketSql = """
                     UPDATE Tickets
@@ -513,6 +536,11 @@ public class CompleteTicketEndpoint : Endpoint<CompleteTicketRequest, CompleteTi
                         },
                         transaction: transaction,
                         cancellationToken: ct));
+
+                if (_notifications is not null)
+                {
+                    await _notifications.EnqueueTicketStatusNotificationAsync(connection, transaction, completedTicket.Id, completedStatus.Name, ct);
+                }
 
                 await transaction.CommitAsync(ct);
 

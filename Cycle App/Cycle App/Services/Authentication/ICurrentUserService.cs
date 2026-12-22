@@ -8,5 +8,7 @@ public interface ICurrentUserService
     string? Role { get; }
     IReadOnlyList<string> Roles { get; }
     bool IsAdmin { get; }
+    bool IsManager { get; }
     bool IsTechnician { get; }
+    bool IsPureTechnician { get; }
 }

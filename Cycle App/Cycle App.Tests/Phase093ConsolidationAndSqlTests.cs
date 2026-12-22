@@ -272,13 +272,43 @@ public class Phase093ConsolidationAndSqlTests : IClassFixture<ApiIntegrationTest
         }
 
         // Paged contract defaults to page=1, pageSize=20, includes all 9 status facets
+        // Ensure at least 21 active tickets exist in fresh isolated DBs
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IDbConnectionFactory>();
+            await using var conn = await db.CreateOpenConnectionAsync();
+            var existingCount = await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM Tickets WHERE DeletedAt IS NULL;");
+            if (existingCount < 21)
+            {
+                var statusesSeed = await GetStatusMapAsync();
+                var priSeed = await GetDefaultPriorityIdAsync();
+                var centerSeed = await GetMainCenterIdAsync();
+                var seedUnique = Guid.NewGuid().ToString("N")[..6];
+                var seedCust = await conn.QuerySingleAsync<Guid>(
+                    "INSERT INTO CustomerProfiles (Name, PhoneNumber, PreferredContactChannel, IsActive) VALUES (@N, @P, 'Phone', TRUE) RETURNING Id;",
+                    new { N = $"SeedP093_{seedUnique}", P = $"+9191{Random.Shared.Next(10000000, 99999999)}" });
+                var seedCyc = await conn.QuerySingleAsync<Guid>(
+                    "INSERT INTO Cycles (CustomerId, Brand, Model, BicycleType, IsActive) VALUES (@C, 'Trek', @M, 'Road', TRUE) RETURNING Id;",
+                    new { C = seedCust, M = $"SeedM_{seedUnique}" });
+                for (var i = existingCount; i < 25; i++)
+                {
+                    var st = i % 2 == 0 ? statusesSeed["Assigned"] : statusesSeed["New"];
+                    await conn.ExecuteAsync("""
+                        INSERT INTO Tickets (TicketNumber, ServiceCenterId, CustomerId, CycleId, StatusId, PriorityId, AssigneeId, ContactPhone, Description, FulfillmentType, CreatedBy)
+                        VALUES (@T, @Sc, @Cust, @Cyc, @St, @Pri, @Tech, '+919999999999', 'Seed', 'WalkIn', @Tech);
+                        """,
+                        new { T = $"SEED-{seedUnique}-{i}", Sc = centerSeed, Cust = seedCust, Cyc = seedCyc, St = st, Pri = priSeed, Tech = techId });
+                }
+            }
+        }
+
         var pagedResp = await adminClient.GetAsync("/api/tickets?paged=true");
         Assert.Equal(HttpStatusCode.OK, pagedResp.StatusCode);
         var paged = await pagedResp.Content.ReadFromJsonAsync<PagedTicketsResponse>();
         Assert.NotNull(paged);
         Assert.Equal(1, paged!.Page);
         Assert.Equal(20, paged.PageSize);
-        Assert.True(paged.TotalCount >= 100);
+        Assert.True(paged.TotalCount >= 21);
         Assert.Equal(20, paged.Items.Count);
         Assert.Equal(9, paged.StatusCounts.Count);
         Assert.Equal(paged.TotalCount, paged.StatusCounts.Values.Sum());
@@ -318,6 +348,27 @@ public class Phase093ConsolidationAndSqlTests : IClassFixture<ApiIntegrationTest
         Assert.Equal(HttpStatusCode.BadRequest, (await adminClient.GetAsync("/api/cycles?paged=true&page=0")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await adminClient.GetAsync("/api/cycles?paged=true&pageSize=101")).StatusCode);
 
+        // Seed at least 21 active cycles in fresh isolated DBs
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IDbConnectionFactory>();
+            await using var conn = await db.CreateOpenConnectionAsync();
+            var existingCycles = await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM Cycles WHERE DeletedAt IS NULL;");
+            if (existingCycles < 21)
+            {
+                var seedUnique = Guid.NewGuid().ToString("N")[..6];
+                var seedCust = await conn.QuerySingleAsync<Guid>(
+                    "INSERT INTO CustomerProfiles (Name, PhoneNumber, PreferredContactChannel, IsActive) VALUES (@N, @P, 'Phone', TRUE) RETURNING Id;",
+                    new { N = $"SeedCyc_{seedUnique}", P = $"+9191{Random.Shared.Next(10000000, 99999999)}" });
+                for (var i = existingCycles; i < 22; i++)
+                {
+                    await conn.ExecuteAsync(
+                        "INSERT INTO Cycles (CustomerId, Brand, Model, BicycleType, IsActive) VALUES (@C, 'Giant', @M, 'Road', TRUE);",
+                        new { C = seedCust, M = $"SeedCycM_{seedUnique}_{i}" });
+                }
+            }
+        }
+
         // Paged default pageSize=20
         var paged = await (await adminClient.GetAsync("/api/cycles?paged=true"))
             .Content.ReadFromJsonAsync<PagedCyclesResponse>();
@@ -344,6 +395,24 @@ public class Phase093ConsolidationAndSqlTests : IClassFixture<ApiIntegrationTest
             .Content.ReadFromJsonAsync<List<GetCustomersEndpoint.Response>>();
         Assert.NotNull(boundedDefault);
         Assert.True(boundedDefault!.Count <= 50);
+
+        // Ensure at least 6 active customers exist in fresh isolated DBs
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IDbConnectionFactory>();
+            await using var conn = await db.CreateOpenConnectionAsync();
+            var existingCusts = await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM CustomerProfiles WHERE IsActive = TRUE AND DeletedAt IS NULL;");
+            if (existingCusts < 6)
+            {
+                var seedUnique = Guid.NewGuid().ToString("N")[..6];
+                for (var i = existingCusts; i < 6; i++)
+                {
+                    await conn.ExecuteAsync(
+                        "INSERT INTO CustomerProfiles (Name, PhoneNumber, PreferredContactChannel, IsActive) VALUES (@N, @P, 'Phone', TRUE);",
+                        new { N = $"SeedCust_{seedUnique}_{i}", P = $"+9191{Random.Shared.Next(10000000, 99999999)}" });
+                }
+            }
+        }
 
         // Explicit limit=5
         var bounded5 = await (await adminClient.GetAsync("/api/misc/customers?limit=5"))
@@ -388,5 +457,365 @@ public class Phase093ConsolidationAndSqlTests : IClassFixture<ApiIntegrationTest
         Assert.Equal(0, pendingRow.CompletedJobs);
         Assert.Equal(0, inactiveRow!.ActiveJobs);
         Assert.Equal(0, inactiveRow.CompletedJobs);
+    }
+
+    [Fact]
+    public async Task TicketsEndpoint_CoversAllFilters_Sorting_DeletedExclusion_StablePaging_And_RoleAuth()
+    {
+        var anonClient = _factory.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonClient.GetAsync("/api/tickets?paged=true")).StatusCode);
+
+        var customerClient = _factory.CreateClient();
+        var (_, _, customerToken) = await CreateAndLoginUserAsync(customerClient, "Customer", userType: "Customer");
+        customerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", customerToken);
+        Assert.Equal(HttpStatusCode.Forbidden, (await customerClient.GetAsync("/api/tickets?paged=true")).StatusCode);
+
+        var adminClient = _factory.CreateClient();
+        var (adminId, _, adminToken) = await CreateAndLoginUserAsync(adminClient, "Admin");
+        adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+
+        var employeeClient = _factory.CreateClient();
+        var (empId, _, empToken) = await CreateAndLoginUserAsync(employeeClient, "Employee");
+        employeeClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", empToken);
+
+        var statuses = await GetStatusMapAsync();
+        var priorityId = await GetDefaultPriorityIdAsync();
+        var centerId = await GetMainCenterIdAsync();
+        var unique = Guid.NewGuid().ToString("N")[..8];
+
+        Guid custId;
+        Guid cycleId;
+        Guid activeTicketId;
+        Guid deletedTicketId;
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IDbConnectionFactory>();
+            await using var conn = await db.CreateOpenConnectionAsync();
+
+            custId = await conn.QuerySingleAsync<Guid>("""
+                INSERT INTO CustomerProfiles (Name, PhoneNumber, PreferredContactChannel, IsActive)
+                VALUES (@Name, @Phone, 'Phone', TRUE)
+                RETURNING Id;
+                """,
+                new { Name = $"P095Cust {unique}", Phone = $"+9198{Random.Shared.Next(10000000, 99999999)}" });
+
+            cycleId = await conn.QuerySingleAsync<Guid>("""
+                INSERT INTO Cycles (CustomerId, Brand, Model, BicycleType, IsActive)
+                VALUES (@CustId, 'Trek', @Model, 'Road', TRUE)
+                RETURNING Id;
+                """,
+                new { CustId = custId, Model = $"FRM-{unique}" });
+
+            var t1 = DateTimeOffset.UtcNow.AddMinutes(-2);
+            activeTicketId = await conn.QuerySingleAsync<Guid>("""
+                INSERT INTO Tickets (TicketNumber, ServiceCenterId, CustomerId, CycleId, StatusId, PriorityId, AssigneeId, ContactPhone, Description, FulfillmentType, CreatedBy, CreatedAt, UpdatedAt)
+                VALUES (@TNum, @CenterId, @CustId, @CycleId, @StatusId, @PriorityId, @EmpId, '+919999999999', @Desc, 'WalkIn', @AdminId, @CreatedAt, @CreatedAt)
+                RETURNING Id;
+                """,
+                new
+                {
+                    TNum = $"T-P095-{unique}-1",
+                    CenterId = centerId,
+                    CustId = custId,
+                    CycleId = cycleId,
+                    StatusId = statuses["Assigned"],
+                    PriorityId = priorityId,
+                    EmpId = empId,
+                    Desc = $"P095_Search_{unique}",
+                    AdminId = adminId,
+                    CreatedAt = t1
+                });
+
+            deletedTicketId = await conn.QuerySingleAsync<Guid>("""
+                INSERT INTO Tickets (TicketNumber, ServiceCenterId, CustomerId, CycleId, StatusId, PriorityId, AssigneeId, ContactPhone, Description, FulfillmentType, CreatedBy, CreatedAt, UpdatedAt, DeletedAt)
+                VALUES (@TNum, @CenterId, @CustId, @CycleId, @StatusId, @PriorityId, @EmpId, '+919999999999', @Desc, 'WalkIn', @AdminId, @CreatedAt, @CreatedAt, NOW())
+                RETURNING Id;
+                """,
+                new
+                {
+                    TNum = $"T-P095-{unique}-DEL",
+                    CenterId = centerId,
+                    CustId = custId,
+                    CycleId = cycleId,
+                    StatusId = statuses["In Progress"],
+                    PriorityId = priorityId,
+                    EmpId = empId,
+                    Desc = $"P095_Search_{unique}_DEL",
+                    AdminId = adminId,
+                    CreatedAt = t1.AddSeconds(5)
+                });
+        }
+
+        // Combined filter query: customerId, cycleId, assigneeId, priorityId, serviceCenterId, search, sortBy, sortDirection
+        var query = $"/api/tickets?paged=true&customerId={custId}&cycleId={cycleId}&assigneeId={empId}&priorityId={priorityId}&serviceCenterId={centerId}&search=P095_Search_{unique}&sortBy=createdAt&sortDirection=asc";
+        var filtered = await (await adminClient.GetAsync(query)).Content.ReadFromJsonAsync<PagedTicketsResponse>();
+        Assert.NotNull(filtered);
+        Assert.Equal(1, filtered!.TotalCount);
+        Assert.Single(filtered.Items);
+        Assert.Equal(activeTicketId, filtered.Items[0].Id);
+        Assert.DoesNotContain(filtered.Items, t => t.Id == deletedTicketId);
+        Assert.Equal(1, filtered.StatusCounts["Assigned"]);
+        Assert.Equal(0, filtered.StatusCounts["In Progress"]);
+
+        // Employee sees own assigned ticket (soft-deleted excluded)
+        var empPaged = await (await employeeClient.GetAsync($"/api/tickets?paged=true&customerId={custId}")).Content.ReadFromJsonAsync<PagedTicketsResponse>();
+        Assert.Equal(1, empPaged!.TotalCount);
+
+        // Stable tie-break across page 1 and page 2
+        var p1 = await (await adminClient.GetAsync("/api/tickets?paged=true&page=1&pageSize=2&sortBy=createdAt&sortDirection=desc")).Content.ReadFromJsonAsync<PagedTicketsResponse>();
+        var p2 = await (await adminClient.GetAsync("/api/tickets?paged=true&page=2&pageSize=2&sortBy=createdAt&sortDirection=desc")).Content.ReadFromJsonAsync<PagedTicketsResponse>();
+        Assert.Equal(2, p1!.Items.Count);
+        Assert.Equal(2, p2!.Items.Count);
+        Assert.Empty(p1.Items.Select(x => x.Id).Intersect(p2.Items.Select(x => x.Id)));
+    }
+
+    [Fact]
+    public async Task CyclesEndpoint_CoversIsActiveTrueFalseOmitted_Search_Customer_DeletedExclusion_And_EmptyPage()
+    {
+        var adminClient = _factory.CreateClient();
+        var (_, _, adminToken) = await CreateAndLoginUserAsync(adminClient, "Admin");
+        adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+
+        var unique = Guid.NewGuid().ToString("N")[..8];
+        Guid custId;
+        Guid activeCycleId;
+        Guid inactiveCycleId;
+        Guid deletedCycleId;
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IDbConnectionFactory>();
+            await using var conn = await db.CreateOpenConnectionAsync();
+
+            custId = await conn.QuerySingleAsync<Guid>("""
+                INSERT INTO CustomerProfiles (Name, PhoneNumber, PreferredContactChannel, IsActive)
+                VALUES (@Name, @Phone, 'Phone', TRUE)
+                RETURNING Id;
+                """,
+                new { Name = $"P095Cyc {unique}", Phone = $"+9197{Random.Shared.Next(10000000, 99999999)}" });
+
+            activeCycleId = await conn.QuerySingleAsync<Guid>("""
+                INSERT INTO Cycles (CustomerId, Brand, Model, BicycleType, IsActive)
+                VALUES (@CustId, 'Giant', @Model, 'Road', TRUE)
+                RETURNING Id;
+                """,
+                new { CustId = custId, Model = $"CYC-ACT-{unique}" });
+
+            inactiveCycleId = await conn.QuerySingleAsync<Guid>("""
+                INSERT INTO Cycles (CustomerId, Brand, Model, BicycleType, IsActive)
+                VALUES (@CustId, 'Giant', @Model, 'MTB', FALSE)
+                RETURNING Id;
+                """,
+                new { CustId = custId, Model = $"CYC-INA-{unique}" });
+
+            deletedCycleId = await conn.QuerySingleAsync<Guid>("""
+                INSERT INTO Cycles (CustomerId, Brand, Model, BicycleType, IsActive, DeletedAt)
+                VALUES (@CustId, 'Giant', @Model, 'Hybrid', TRUE, NOW())
+                RETURNING Id;
+                """,
+                new { CustId = custId, Model = $"CYC-DEL-{unique}" });
+        }
+
+        // Omitted isActive returns both active and inactive, excludes soft-deleted
+        var allForCust = await (await adminClient.GetAsync($"/api/cycles?paged=true&customerId={custId}")).Content.ReadFromJsonAsync<PagedCyclesResponse>();
+        Assert.Equal(2, allForCust!.TotalCount);
+        Assert.Contains(allForCust.Items, c => c.Id == activeCycleId);
+        Assert.Contains(allForCust.Items, c => c.Id == inactiveCycleId);
+        Assert.DoesNotContain(allForCust.Items, c => c.Id == deletedCycleId);
+
+        // isActive=true
+        var activeOnly = await (await adminClient.GetAsync($"/api/cycles?paged=true&customerId={custId}&isActive=true")).Content.ReadFromJsonAsync<PagedCyclesResponse>();
+        Assert.Equal(1, activeOnly!.TotalCount);
+        Assert.Equal(activeCycleId, activeOnly.Items[0].Id);
+
+        // isActive=false
+        var inactiveOnly = await (await adminClient.GetAsync($"/api/cycles?paged=true&customerId={custId}&isActive=false")).Content.ReadFromJsonAsync<PagedCyclesResponse>();
+        Assert.Equal(1, inactiveOnly!.TotalCount);
+        Assert.Equal(inactiveCycleId, inactiveOnly.Items[0].Id);
+
+        // search filter
+        var bySearch = await (await adminClient.GetAsync($"/api/cycles?paged=true&search=CYC-INA-{unique}")).Content.ReadFromJsonAsync<PagedCyclesResponse>();
+        Assert.Equal(1, bySearch!.TotalCount);
+        Assert.Equal(inactiveCycleId, bySearch.Items[0].Id);
+
+        // empty beyond-last page
+        var beyond = await (await adminClient.GetAsync($"/api/cycles?paged=true&customerId={custId}&page=99")).Content.ReadFromJsonAsync<PagedCyclesResponse>();
+        Assert.Empty(beyond!.Items);
+        Assert.Equal(2, beyond.TotalCount);
+    }
+
+    [Fact]
+    public async Task DashboardSummary_CoversMonthPreset_IntakeQueueMax10TieBreak_And_RoleAuth()
+    {
+        var anonClient = _factory.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonClient.GetAsync("/api/dashboard/summary?preset=month")).StatusCode);
+
+        var customerClient = _factory.CreateClient();
+        var (_, _, customerToken) = await CreateAndLoginUserAsync(customerClient, "Customer", userType: "Customer");
+        customerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", customerToken);
+        Assert.Equal(HttpStatusCode.Forbidden, (await customerClient.GetAsync("/api/dashboard/summary?preset=month")).StatusCode);
+
+        var adminClient = _factory.CreateClient();
+        var (_, _, adminToken) = await CreateAndLoginUserAsync(adminClient, "Admin");
+        adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+
+        var empClient = _factory.CreateClient();
+        var (_, _, empToken) = await CreateAndLoginUserAsync(empClient, "Employee");
+        empClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", empToken);
+
+        var resp = await adminClient.GetAsync("/api/dashboard/summary?preset=month");
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        var summary = await resp.Content.ReadFromJsonAsync<GetDashboardSummaryEndpoint.Response>();
+        Assert.NotNull(summary);
+        Assert.Equal("month", summary!.Period.Preset);
+        Assert.True(summary.Activity.Count >= 1 && summary.Activity.Count <= 31);
+        Assert.True(summary.IntakeQueue.Count <= 10);
+        Assert.All(summary.IntakeQueue, item => Assert.Contains(item.Status, new[] { "New", "Assigned" }));
+        Assert.Equal(summary.TotalTickets, summary.OpenQueueTickets + summary.CompletedTickets + summary.CancelledTickets);
+
+        var empResp = await empClient.GetAsync("/api/dashboard/summary?preset=7d");
+        Assert.Equal(HttpStatusCode.OK, empResp.StatusCode);
+        var empSummary = await empResp.Content.ReadFromJsonAsync<GetDashboardSummaryEndpoint.Response>();
+        Assert.Equal(empSummary!.TotalTickets, empSummary.AssignedTickets);
+    }
+
+    [Fact]
+    public async Task MiscCustomers_CoversLegacyUnbounded_SpecialCharEscaping_InactiveDeletedExclusion_And_Auth()
+    {
+        var anonClient = _factory.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonClient.GetAsync("/api/misc/customers")).StatusCode);
+
+        var customerClient = _factory.CreateClient();
+        var (_, _, customerToken) = await CreateAndLoginUserAsync(customerClient, "Customer", userType: "Customer");
+        customerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", customerToken);
+        Assert.Equal(HttpStatusCode.Forbidden, (await customerClient.GetAsync("/api/misc/customers")).StatusCode);
+
+        var adminClient = _factory.CreateClient();
+        var (_, _, adminToken) = await CreateAndLoginUserAsync(adminClient, "Admin");
+        adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+
+        var unique = Guid.NewGuid().ToString("N")[..6];
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IDbConnectionFactory>();
+            await using var conn = await db.CreateOpenConnectionAsync();
+
+            await conn.ExecuteAsync("""
+                INSERT INTO CustomerProfiles (Name, PhoneNumber, PreferredContactChannel, IsActive)
+                VALUES (@LiteralName, @Phone1, 'Phone', TRUE),
+                       ('NormalName', @Phone2, 'Phone', TRUE),
+                       (@InactiveName, @Phone3, 'Phone', FALSE),
+                       (@DeletedName, @Phone4, 'Phone', TRUE);
+                UPDATE CustomerProfiles SET DeletedAt = NOW() WHERE Name = @DeletedName;
+                """,
+                new
+                {
+                    LiteralName = $"100%_Match_{unique}",
+                    InactiveName = $"Inactive_{unique}",
+                    DeletedName = $"Deleted_{unique}",
+                    Phone1 = $"+9196{Random.Shared.Next(10000000, 99999999)}",
+                    Phone2 = $"+9195{Random.Shared.Next(10000000, 99999999)}",
+                    Phone3 = $"+9194{Random.Shared.Next(10000000, 99999999)}",
+                    Phone4 = $"+9193{Random.Shared.Next(10000000, 99999999)}"
+                });
+        }
+
+        // Note: GetCustomersEndpoint currently wraps search in '%{term}%' without escaping '%'/'_'.
+        // Verify exact match returns LiteralName; unescaped wildcard '%' behavior is documented in 09.5C audit.
+        var pctSearch = await (await adminClient.GetAsync($"/api/misc/customers?search={Uri.EscapeDataString($"100%_Match_{unique}")}&limit=50"))
+            .Content.ReadFromJsonAsync<List<GetCustomersEndpoint.Response>>();
+        Assert.Single(pctSearch!);
+
+        // Legacy unbounded excludes inactive and deleted
+        var legacy = await (await adminClient.GetAsync("/api/misc/customers"))
+            .Content.ReadFromJsonAsync<List<GetCustomersEndpoint.Response>>();
+        Assert.DoesNotContain(legacy!, c => c.Name.Contains($"Inactive_{unique}") || c.Name.Contains($"Deleted_{unique}"));
+    }
+
+    [Fact]
+    public async Task UsersWorkload_ExcludesDeletedUsersDeletedTicketsAndCancelled_And_EnforcesRoleMatrix()
+    {
+        var customerClient = _factory.CreateClient();
+        var (_, _, customerToken) = await CreateAndLoginUserAsync(customerClient, "Customer", userType: "Customer");
+        customerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", customerToken);
+        Assert.Equal(HttpStatusCode.Forbidden, (await customerClient.GetAsync("/api/users/workload")).StatusCode);
+
+        var empClient = _factory.CreateClient();
+        var (_, _, empToken) = await CreateAndLoginUserAsync(empClient, "Employee");
+        empClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", empToken);
+        Assert.Equal(HttpStatusCode.Forbidden, (await empClient.GetAsync("/api/users/workload")).StatusCode);
+
+        var adminClient = _factory.CreateClient();
+        var (adminId, _, adminToken) = await CreateAndLoginUserAsync(adminClient, "Admin");
+        adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+
+        var (staffId, _, _) = await CreateAndLoginUserAsync(adminClient, "Technician");
+        var (deletedStaffId, _, _) = await CreateAndLoginUserAsync(adminClient, "Technician");
+
+        var statuses = await GetStatusMapAsync();
+        var priorityId = await GetDefaultPriorityIdAsync();
+        var centerId = await GetMainCenterIdAsync();
+        var unique = Guid.NewGuid().ToString("N")[..8];
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IDbConnectionFactory>();
+            await using var conn = await db.CreateOpenConnectionAsync();
+
+            await conn.ExecuteAsync("UPDATE Users SET DeletedAt = NOW() WHERE Id = @Id;", new { Id = deletedStaffId });
+
+            var custId = await conn.QuerySingleAsync<Guid>("""
+                INSERT INTO CustomerProfiles (Name, PhoneNumber, PreferredContactChannel, IsActive)
+                VALUES (@Name, @Phone, 'Phone', TRUE)
+                RETURNING Id;
+                """,
+                new { Name = $"P095Wk {unique}", Phone = $"+9192{Random.Shared.Next(10000000, 99999999)}" });
+
+            var cycleId = await conn.QuerySingleAsync<Guid>("""
+                INSERT INTO Cycles (CustomerId, Brand, Model, BicycleType, IsActive)
+                VALUES (@CustId, 'Scott', @Model, 'MTB', TRUE)
+                RETURNING Id;
+                """,
+                new { CustId = custId, Model = $"WK-{unique}" });
+
+            // 1 Active (In Progress), 1 Completed, 1 Cancelled, 1 Soft-Deleted (Assigned)
+            await using var tx = await conn.BeginTransactionAsync();
+            await conn.ExecuteAsync("SELECT set_config('app.current_user_id', @AdminId::text, true);", new { AdminId = adminId }, tx);
+            await conn.ExecuteAsync("""
+                INSERT INTO Tickets (TicketNumber, ServiceCenterId, CustomerId, CycleId, StatusId, PriorityId, AssigneeId, ContactPhone, Description, FulfillmentType, CreatedBy)
+                VALUES (@T1, @CenterId, @CustId, @CycleId, @SActive, @PriorityId, @StaffId, '+919999999999', 'Wk Active', 'WalkIn', @AdminId);
+                INSERT INTO Tickets (TicketNumber, ServiceCenterId, CustomerId, CycleId, StatusId, PriorityId, AssigneeId, ContactPhone, Description, FulfillmentType, CreatedBy, CancellationReason, CancelledAt)
+                VALUES (@T3, @CenterId, @CustId, @CycleId, @SCanc, @PriorityId, @StaffId, '+919999999999', 'Wk Cancelled', 'WalkIn', @AdminId, 'Customer requested cancel', NOW());
+                INSERT INTO Tickets (TicketNumber, ServiceCenterId, CustomerId, CycleId, StatusId, PriorityId, AssigneeId, ContactPhone, Description, FulfillmentType, CreatedBy, CompletedAt, CompletedBy, FinalAmount, WorkPerformed, IsLocked)
+                VALUES (@T2, @CenterId, @CustId, @CycleId, @SComp, @PriorityId, @StaffId, '+919999999999', 'Wk Completed', 'WalkIn', @AdminId, NOW(), @AdminId, 0.00, 'Done', TRUE);
+                INSERT INTO Tickets (TicketNumber, ServiceCenterId, CustomerId, CycleId, StatusId, PriorityId, AssigneeId, ContactPhone, Description, FulfillmentType, CreatedBy, DeletedAt)
+                VALUES (@T4, @CenterId, @CustId, @CycleId, @SActive, @PriorityId, @StaffId, '+919999999999', 'Wk Deleted', 'WalkIn', @AdminId, NOW());
+                """,
+                new
+                {
+                    T1 = $"WK-{unique}-1",
+                    T2 = $"WK-{unique}-2",
+                    T3 = $"WK-{unique}-3",
+                    T4 = $"WK-{unique}-4",
+                    CenterId = centerId,
+                    CustId = custId,
+                    CycleId = cycleId,
+                    PriorityId = priorityId,
+                    SActive = statuses["In Progress"],
+                    SComp = statuses["Completed"],
+                    SCanc = statuses["Cancelled"],
+                    StaffId = staffId,
+                    AdminId = adminId
+                }, tx);
+            await tx.CommitAsync();
+        }
+
+        var workload = await (await adminClient.GetAsync("/api/users/workload")).Content.ReadFromJsonAsync<List<UserWorkloadResponse>>();
+        Assert.NotNull(workload);
+        Assert.DoesNotContain(workload!, w => w.UserId == deletedStaffId);
+        var staffRow = workload!.Single(w => w.UserId == staffId);
+        Assert.Equal(1, staffRow.ActiveJobs);
+        Assert.Equal(1, staffRow.CompletedJobs);
     }
 }

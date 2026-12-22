@@ -365,15 +365,20 @@ public class TicketLifecycleTests : IClassFixture<ApiIntegrationTests.TestWebApp
         });
         var t2 = await t2Resp.Content.ReadFromJsonAsync<CreateTicketResponse>();
 
-        // Emp1 sees only t1 on /api/tickets and /api/tickets/assigned, and gets 403 on t2
+        // Emp1 sees only t1 on /api/tickets; individual GET /api/tickets/{id} is Admin-only (401 anon, 403 staff, 200 Admin)
+        using var anonDetailClient = _factory.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonDetailClient.GetAsync($"/api/tickets/{t1!.Id}")).StatusCode);
+
         using var emp1Client = _factory.CreateClient();
         emp1Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", emp1Token);
         var emp1List = await emp1Client.GetFromJsonAsync<List<GetTicketResponse>>("/api/tickets");
-        Assert.Contains(emp1List!, t => t.Id == t1!.Id);
+        Assert.Contains(emp1List!, t => t.Id == t1.Id);
         Assert.DoesNotContain(emp1List!, t => t.Id == t2!.Id);
 
-        Assert.Equal(HttpStatusCode.OK, (await emp1Client.GetAsync($"/api/tickets/{t1!.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await emp1Client.GetAsync($"/api/tickets/{t1.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await emp1Client.GetAsync($"/api/tickets/{t2!.Id}")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await adminClient.GetAsync($"/api/tickets/{t1.Id}")).StatusCode);
 
         // Cancel t1 and soft-deactivate customer + bicycle -> Admin still sees historical ticket t1
         Assert.Equal(HttpStatusCode.OK, (await adminClient.PostAsJsonAsync($"/api/tickets/{t1.Id}/cancel", new { CancellationReason = "Test archive" })).StatusCode);

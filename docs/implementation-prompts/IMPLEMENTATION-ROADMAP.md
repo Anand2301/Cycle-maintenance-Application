@@ -763,3 +763,588 @@ Include the roadmap update in the final execution report, with its exact path. D
 - Validation commands and actual results: `git diff` secret scan (`NO_SENSITIVE_MATCHES_IN_DIFF`); frontend commit `be1ea42` verified; backend documentation commit verified.
 - Evidence/report paths: `docs/audit-reports/phase-09.4/` (7 files), `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
 - Proposed next action: Await operator approval before starting Phase 09.5 end-to-end performance certification.
+
+### Execution Entry — Phase 09.5 (End-to-End Performance Verification and Release Certification)
+- Date and time (with timezone): 2026-12-16T15:08:00+05:30
+- Prompt filename / work package: `docs/implementation-prompts/09.5-end-to-end-performance-verification-and-release-certification.md`
+- Authorized scope: Verify `640db4f`, `e41af8d`, and `be1ea42` commits; execute all 8 certification stages (`09.5A`–`09.5H`) including targeted Angular fixes (`ServiceFormComponent` `NG0100`, mobile topbar clearance), backend xUnit test closure (`Phase093ConsolidationAndSqlTests.cs`), `SessionCacheService` race-condition hardening, 10-iteration controlled CDP browser & SQL `EXPLAIN (ANALYZE, BUFFERS)` benchmarks, 5-viewport responsive matrix, read-only staff scalability assessment, and 9 audit reports. Zero production backend code edits, zero schema/contract changes, zero NeonProduction access, zero commits/pushes/deployments.
+- Outcome: PASS (local certification passed across all 8 stages; production deployment remains separately gated).
+- Work performed:
+  - Verified preflight commits (`640db4f`, `e41af8d`, `be1ea42`) and isolated disposable PostgreSQL 16 on `127.0.0.1:5436` with frozen 09.3A snapshot (`150` tickets, `55` cycles, `28` customers, `16` users).
+  - Fixed `ServiceFormComponent` `customerOptions`/`isLoadingCustomers` `NG0100` via `signal()` + `finalize()`, and fixed mobile topbar clearance in `AppLayout` (`calc(68px + ...)` -> `15px`/`19px` clearance).
+  - Added 5 deterministic xUnit integration tests in `Phase093ConsolidationAndSqlTests.cs` (`108/108` passing); disclosed `GetCustomersEndpoint.cs` `%`/`_` unescaped `ILIKE` behavior without modifying production backend code.
+  - Hardened `SessionCacheService` against same-key replacement races (`InFlightEntry.valid`, object-identity `finalize`, `permissionsKey` scope) and added 4 Vitest specs (`91/91` passing).
+  - Executed 10-iteration Chrome Headless Shell (`152.0.7977.30`) CDP benchmark comparing Baseline (`b5aae4c` + `186ef06`) vs Candidate (`640db4f` + `resetpassword`): warm 10-route GETs reduced `32 -> 12` (-62.5%), wire bytes reduced `639,163 B -> 78,593 B` (-87.7%), login `8 -> 5` requests, `0` `NG0100` across all routes (down from `30` in baseline); `EXPLAIN (ANALYZE, BUFFERS)` `< 0.5 ms` on all queries.
+  - Verified 5 viewports (`1440×900`, `1024×768`, `768×1024`, `390×844`, `360×800`) with `overflowX: false`, role matrix (`401`/`403`/scoping), completion lock (`409`), and 100/1,000/2,700-user staff scalability (`496,964 B` vs `28,820 B` staff-only).
+  - Restored `/Users/shyamsv/Desktop/cycle/public/config.json` (SHA-256 `9c89e601e4f3e99a3e8b54f71b5ace0be7007b1a6853ec65b17882e9af14c118`) and cleaned up all temporary worktrees, daemons, and `5436` DBs.
+- Source, test, and report files:
+  - Frontend modified (`4` files, uncommitted): `src/app/pages/services-mgmt/service-form.component.ts`, `src/app/layout/component/app.layout.ts`, `src/app/services/session-cache.service.ts`, `src/app/services/phase094-optimization.spec.ts`.
+  - Backend tests/docs (`1` test file + `9` reports + `11` evidence files + roadmap): `Cycle App/Cycle App.Tests/Phase093ConsolidationAndSqlTests.cs`, `docs/audit-reports/phase-09.5/` (`9` reports + `evidence/browser_benchmark_har.json` + `10` PNG screenshots), `docs/implementation-prompts/09.5-end-to-end-performance-verification-and-release-certification.md`, `docs/implementation-prompts/IMPLEMENTATION-ROADMAP.md`.
+- Validation commands and actual results: `npx tsc --noEmit` (`0` errors); `NODE_OPTIONS="--localstorage-file=/tmp/vitest-localstorage" npm test -- --watch=false` (`91/91` passed across 14 files); `npm run build` (`0` errors); `dotnet build "Cycle App.sln" --verbosity minimal` (`0` warnings, `0` errors); `dotnet test "Cycle App.sln" --verbosity minimal` (`108/108` passed, `0` failed, `0` skipped, `30s`).
+- Decisions, deviations, and risks: Zero production backend edits; `GetCustomersEndpoint.cs` `%`/`_` escaping and `UserType` staff filtering/pagination documented for separate operator approval; legacy endpoints remain intact until post-09.5 retirement approval.
+- Proposed next action: Await operator approval for local commits of Phase 09.5 fixes/tests/reports, and separately for production readiness or legacy retirement.
+
+### Execution Entry — Phase 10 (Parts Inventory and Service Catalogue CRUD)
+- Date and time (with timezone): 2026-12-16T17:30:00+05:30
+- Prompt filename / work package: `docs/implementation-prompts/10-parts-inventory-and-service-catalogue-crud.md`
+- Authorized scope: Implement Admin-only CRUD for Parts (`public.Products`) and Service Catalogue (`public.Services`), plus authenticated staff two-field Misc lookups (`/api/misc/parts`, `/api/misc/services`), additive migration `20261216_01_R631_CatalogueAuditAndUniqueness.sql`, Angular `/catalogue/parts` & `/catalogue/services` pages, `SessionCacheService` integration, xUnit & Vitest regression suites, and isolated browser verification. Zero NeonProduction access, zero commits/pushes/deployments, preserve all pre-existing user changes.
+- Verdict: GO (Phase 10 scope; whole-branch commit requires reconciling 2 pre-existing uncommitted user-edit test failures outside Phase 10: `TicketLifecycleTests.cs:375` and `admin-login.component.spec.ts:266`).
+- Schema mapping and migration status: Reused canonical `public.Products` (`CostPrice -> purchaseCost`, `UnitPrice -> sellingPrice`) and `public.Services` (`BasePrice -> cost`) in `cycle_maintenance_final_schema.sql`; rehearsed additive migration `20261216_01_R631_CatalogueAuditAndUniqueness.sql` (adds `CreatedBy`/`UpdatedBy` and `uq_products_name_ci`/`uq_services_name_ci`) + rollback + reapply cleanly on disposable PG16 (`5436`), preserving all 5 seeded `Services` and 5 seeded `Products`.
+- Work performed:
+  - Backend: Created `CatalogueValidation.cs`, `Features/Parts/{CreatePart,GetParts,GetPart,UpdatePart,DeletePart}`, `Features/Services/{CreateService,GetServices,GetService,UpdateService,DeleteService}`, `Features/Misc/{GetParts,GetServices}`, and `Phase10CatalogueTests.cs` (`3/3` passing).
+  - Frontend: Added Phase 10 DTOs in `api.models.ts`, `PartsService`, `ServicesCatalogueService`, `MiscService.getParts()`/`getServices()`, `PartsCatalogueComponent`, `ServicesCatalogueComponent`, `adminGuard` routes `/catalogue/parts` & `/catalogue/services` in `app.routes.ts`, Admin-only `Catalogue` menu in `app.topbar.ts`, `ServiceFormComponent` migration to `GET /api/misc/services` (`signal()` zero `NG0100`, no price exposure), and `phase10-catalogue.spec.ts` (`5/5` passing).
+  - Browser verification: Verified Admin CRUD, Technician `adminGuard` block (`/services` redirect, `0` `/api/parts`|`/api/services` calls), `/api/misc/services` zero price leakage, `0` `NG0100`, `0` console errors, and `overflowX: false` at `1440×900`, `390×844`, and `360×800`.
+- Validation commands and actual results:
+  - Backend: `dotnet restore && dotnet build` (`0` warnings on Phase 10 files, `0` errors); `dotnet test "Cycle App.sln" --verbosity minimal` (`110/111` passed, `0` skipped; `3/3` Phase 10 passed; `1` pre-existing user-edit failure in `TicketLifecycleTests.cs:375`).
+  - Frontend: `npx tsc --noEmit` (`0` errors); `npm test -- --watch=false` (`95/96` passed; `5/5` Phase 10 passed; `1` pre-existing user-edit failure in `admin-login.component.spec.ts:266`); `npm run build` (`0` errors).
+- Proposed next action: Await operator review and approval before any local commits, reconciliation of pre-existing ticket/login edits, or deployment.
+
+### Execution Entry — Phase 10.1 (Catalogue Responsive UI and Regression Reconciliation)
+- Date and time (with timezone): 2026-12-16T18:20:00+05:30
+- Prompt filename / work package: `docs/implementation-prompts/10.1-catalogue-responsive-ui-and-regression-reconciliation.md`
+- Authorized scope: Implement responsive mobile cards (`< 768px`) with shared state/sort/paginator and desktop table (`>= 768px`) in `PartsCatalogueComponent` and `ServicesCatalogueComponent`; refine `app.topbar.ts` mobile spacing and `.p-toast` viewport containment; add exact-ID `IAsyncLifetime.DisposeAsync` cleanup in `Phase10CatalogueTests.cs`; diagnose & apply decision gates on `TicketLifecycleTests.cs:375`, `GetTicketById.cs:130` (`CS0108`), and `admin-login.component.spec.ts:266`; verify 6-viewport browser matrix (`320×568`–`1440×900`). Zero NeonProduction access, zero migrations/commits/pushes/deployments, all user edits preserved.
+- Verdict:
+  - Scoped Phase 10.1 Responsive UI, Fixture Isolation & Security: **GO** (with minor note: `320×568` rightmost topbar icon edge clips slightly while `overflowX` remains `false` and drawer holds all controls; `360px`–`1440px` have zero clipping).
+  - Whole-Branch Merge Readiness: **NO-GO** until operator reconciles 2 pre-existing uncommitted user edits (`GetTicketById.cs` `Roles("Admin")` vs `TicketLifecycleTests.cs:375`, and `admin-login.component.ts` `'/'` vs `admin-login.component.spec.ts:266`) and approves `new` / contract cleanup for `GetTicketById.cs:130` (`CS0108`).
+- Work performed:
+  - Updated `parts-catalogue.component.ts` & `services-catalogue.component.ts` to single-active-layout `isMobile` (`768px`), mobile sort `<p-select>`, `44px` touch-target card actions, scrollable `90dvh` dialogs, empty-last-page clamping, and zero duplicate GETs on resize.
+  - Updated `app.topbar.ts` (`@media (max-width: 480px)`) and `styles.scss` (`.p-toast` viewport wrapping/bounds).
+  - Added `IAsyncLifetime.DisposeAsync` exact-ID cleanup in `Phase10CatalogueTests.cs` (`services: 5`, `products: 5` preserved after test run).
+  - Inspected & preserved user-owned edits: `GetTicketById.cs` (`Roles("Admin")` + `CS0108` nested `Response` hiding `Endpoint<,>.Response`), `GetTicketsEndpoint.cs`, and `admin-login.component.ts` (`'/'` post-login target).
+  - Executed 6-viewport Chrome Headless Shell (`152.0.7977.30`) CDP matrix (`docs/audit-reports/phase-10.1/evidence/`): `0` resize GETs, `overflowX: false` across all 6 viewports, `dialogFitsWidth: true`, `toastBounds.fitsWidth: true`, `0` `NG0100`, `0` console errors, Technician `adminGuard` & `/api/misc/services` isolation verified.
+- Validation commands and actual results:
+  - Backend: `dotnet restore && dotnet build` (`0` errors, `1` pre-existing CS0108 warning in user-edited `GetTicketById.cs:130`); `dotnet test "Cycle App.sln" --verbosity minimal` (`110/111` passed; `3/3` `Phase10CatalogueTests` passed; `1` pre-existing user-edit failure in `TicketLifecycleTests.cs:375`).
+  - Frontend: `npx tsc --noEmit` (`0` errors); `npm test -- --watch=false` (`96/97` passed; `6/6` `phase10-catalogue.spec.ts` passed; `1` pre-existing user-edit failure in `admin-login.component.spec.ts:266`); `npm run build` (`0` errors).
+- Proposed next action: Operator decides on (1) `GetTicketById.cs` role policy (`Admin` vs `Admin,Employee,Technician`) + `CS0108` `new` keyword, and (2) `admin-login.component.ts` post-login redirect (`/` vs `/dashboard` & `/services`), before approving local commits.
+
+### Execution Entry — Phase 10.2 Checkpoint (Local Reconciliation Complete; Paused at Approval Gate 1)
+- Date and time (with timezone): 2026-12-16T18:45:00+05:30
+- Prompt filename / work package: `docs/implementation-prompts/10.2-catalogue-database-migration-and-final-verification.md`
+- Authorized scope: Reconcile approved regressions (`TicketLifecycleTests.cs:375` with `GetTicketById.cs` `Roles("Admin")`, `CS0108` via `public new class Response`, `admin-login.component.ts` `Admin -> /dashboard` & `Employee/Technician -> /services`, `adminGuard` on `/services/:id/edit`), diagnose Swagger `500 DATABASE_ERROR` (`SQLSTATE 42703` missing `CreatedBy`/`UpdatedBy` on un-migrated Neon DB), verify all 12 catalogue endpoints + local suites + Swagger, and pause at Approval Gate 1 before any Neon read-only preflight or child branch creation.
+- Status: PAUSED AT APPROVAL GATE 1 (local code, builds, and all regression suites 100% green).
+- Validation commands and actual results:
+  - Backend: `dotnet restore && dotnet build` (`0` warnings, `0` errors — `CS0108` eliminated); `dotnet test "Cycle App.sln" --verbosity minimal` (`111/111` passed, `0` failed, `0` skipped, `33s`).
+  - Frontend: `npx tsc --noEmit` (`0` errors); `npm test -- --watch=false` (`15` files, `97/97` passed); `npm run build` (`0` errors).
+  - Swagger & Browser: `/swagger/v1/swagger.json` (`200 OK`, all 6 catalogue paths / 12 operations registered); `0` `NG0100`, `0` console errors, `0` forbidden non-Admin calls; `360×800`–`1440×900` topbar clean (`320×568` `overflowX: false`, rightmost edge note).
+- Migration checksums (verified unchanged):
+  - Forward: `1c2c657101019e909046ad7ee98b63170dfb32144b97ba12f7a75308806ab6e0` (`20261216_01_R631_CatalogueAuditAndUniqueness.sql`)
+  - Rollback: `e62c86df3fde941271a18b93595bfe1c6c28b6ef454d7b5164531f94c166fc81` (`20261216_01_R631_Rollback_CatalogueAuditAndUniqueness.sql`)
+- Proposed next action: Operator grants **Approval Gate 1** (read-only Neon preflight + isolated child branch creation/rehearsal) or provides local connection details if Neon CLI auth is not active.
+
+### Execution Entry — Phase 10.2 Checkpoint (Neon Child Branch Rehearsal Complete; Paused at Approval Gate 2)
+- Date and time (with timezone): 2026-12-16T21:00:00+05:30
+- Prompt filename / work package: `docs/implementation-prompts/10.2-catalogue-database-migration-and-final-verification.md`
+- Authorized scope: Approval Gate 1 executed — read-only preflight on `production` (`br-crimson-heart-bd1eo6we`, `cycle-maintenance`), isolated child branch `p10-2-catalogue-rehearsal-20261216` (`br-autumn-credit-bddx3u4t`) creation, `apply -> verify -> rollback -> verify -> reapply -> verify` rehearsal, 12-endpoint + Swagger verification against migrated child branch, and child branch deletion.
+- Status: PAUSED AT APPROVAL GATE 2 (readiness verified; production database untouched).
+- Read-only production preflight findings: `SchemaVersions` has `20261214_01..04` (`4` rows); `Services=5`, `Products=5`, `TicketServices=0`, `TicketParts=0`, `dup_services=0`, `dup_products=0`; `CreatedBy`/`UpdatedBy` and `uq_services_name_ci`/`uq_products_name_ci` absent (confirming `SQLSTATE 42703` root cause of Swagger `500 DATABASE_ERROR`).
+- Child branch rehearsal & 12-endpoint results (`br-autumn-credit-bddx3u4t`):
+  - `apply -> verify -> rollback -> verify -> reapply -> verify`: all succeeded; final state `services=5`, `products=5`, `migrations=5`, `createdby`/`updatedby` present on both tables.
+  - All 12 catalogue endpoints + Swagger verified on child branch: Parts (`201`, `200`, `200`, `200`, `200`, Tech `403`), Services (`201`, `200`, `200`, `200`, `200`, Tech `403`), Misc (`200` `['id','name']` for both), Swagger HTML & OpenAPI JSON (`200`/`200`).
+  - Child branch `br-autumn-credit-bddx3u4t` deleted (`pending_state: storage_deleted`); port `5288` freed.
+- Proposed next action: Operator grants **Approval Gate 2** to create pre-migration `pg_dump` backup, apply forward migration `20261216_01_R631_CatalogueAuditAndUniqueness.sql` once on `production` (`br-crimson-heart-bd1eo6we`), and run read-only postchecks.
+
+### Execution Entry — Phase 10.2 Final Completion (Production Migration Executed & Verified; Phase 10 Complete)
+- Date and time (with timezone): 2026-12-17T12:07:00+05:30
+- Prompt filename / work package: `docs/implementation-prompts/10.2-catalogue-database-migration-and-final-verification.md`
+- Authorized scope: Approval Gate 2 executed — target/quiescence reverification, persistent `pg_dump` backup (`chmod 600`) + isolated `pg_restore` verification on `5436`, single forward migration `20261216_01_R631_CatalogueAuditAndUniqueness.sql` on Neon `production` (`br-crimson-heart-bd1eo6we`, `cycle-maintenance`), post-migration schema/FK/index/checksum verification, read-only production API + Swagger smoke checks, and final cleanup. Zero commits, pushes, or application deployments performed.
+- Status: **COMPLETE** (Phase 10.2 and overall Phase 10 implementation complete).
+- Backup & recovery verification:
+  - Pre-migration backup: `~/.config/cycle-maintenance-local/backups/p102_prod_pre_20261216.dump` (`290,448` bytes, `-rw-------` `chmod 600`, SHA-256 `ae42cded97b4f3c02d35a1cc4b205680d12f7be1b4329733be02e7a66368825a`, `499` archive TOC entries).
+  - Isolated restore verification (`5436` `p102_restore_verify`): `Services=5`, `Products=5`, `SchemaVersions=4`; temporary PG16 stopped and removed. Neon PITR retention `21,600s` (6 hours) confirmed.
+- Production migration & postchecks (`cool-waterfall-29086461` / `br-crimson-heart-bd1eo6we` / `cycle-maintenance`):
+  - Forward migration `20261216_01_R631_CatalogueAuditAndUniqueness.sql` (SHA-256 `1c2c657101019e909046ad7ee98b63170dfb32144b97ba12f7a75308806ab6e0`) committed once (`2026-12-17 06:33:48.51906+00`).
+  - `SchemaVersions`: `5` rows (`20261214_01..04` + `20261216_01`); `Services=5`, `Products=5`; all 4 audit columns (`CreatedBy`, `UpdatedBy` on `Products` & `Services`) nullable `uuid` FKs `REFERENCES users(id) ON DELETE SET NULL`; unique indexes `uq_products_name_ci` & `uq_services_name_ci` verified.
+- Read-only production smoke checks (`127.0.0.1:5288` -> `production`, zero synthetic writes):
+  - `GET /swagger/index.html` (`200`), `GET /swagger/v1/swagger.json` (`200`).
+  - `GET /api/services?page=1&pageSize=20` (`200`, `totalCount: 5`), `GET /api/parts?page=1&pageSize=20` (`200`, `totalCount: 5`).
+  - `GET /api/misc/services` (`200`, `5` items, keys `['id','name']`), `GET /api/misc/parts` (`200`, `5` items, keys `['id','name']`).
+- Verdicts:
+  - Scoped Phase 10 / 10.2 Implementation: **GO**
+  - Production Database Migration: **GO** (applied & verified)
+  - Whole-Branch Local Merge Readiness: **GO** (`111/111` backend, `97/97` frontend, `0` warnings, `0` errors)
+  - Production Application Deployment: **Separately gated** (local `dotnet build`/`ng build` verified; deployed app rollout requires explicit deployment approval)
+- Proposed next action: Operator reviews final report, performs optional manual Swagger/Angular verification, and issues explicit approval for local Git commits or deployment.
+
+### Execution Entry — Phase 11 (Database, Purchases, Suppliers, Inventory Valuation & Accounting Foundation)
+- Date and time (with timezone): 2026-12-18T02:10:00+05:30
+- Prompt filename / work package: `docs/implementation-prompts/11-database-purchases-and-inventory-implementation.md` (Prompt 1 of 5)
+- Authorized scope: Additive R6.3.1 schema migration (`20261218_01_R631_PurchasesSuppliersAndAccounting.sql` + rollback), Suppliers CRUD (`/api/suppliers`), Purchases draft/list/detail/post with full payment (`/api/purchases`, `/api/purchases/{id}/post`), Inventory WAC valuation & low-stock alerts (`/api/inventory`), minimal Chart of Accounts & balanced Journal Posting Engine, Angular Suppliers/Purchases/Inventory UI + `SessionCacheService` integration, and xUnit + Vitest suites on isolated local PostgreSQL 16. Zero production DB access, zero commits/pushes/deployments.
+- Outcome: **PASS** (Local backend, frontend, migration rehearsal, and automated suites 100% green; live browser E2E against running SPA/API not run in this session — covered by `117/117` xUnit + `101/101` Vitest + `ng build`).
+- Revised client requirements & five-phase sequence recorded:
+  - Phase 11: Database, purchases and inventory (suppliers with name/phone/address only; manual purchase entry with inclusive/exclusive GST & custom rates; full payment Cash/UPI; manual selling price never overwritten; WAC per product/service center; unknown historical cost flagged & profit reporting blocked; negative stock forbidden; minimal CoA & balanced journal engine).
+  - Phase 12: Workshop-only billing, full settlement with advances, Cash/UPI, no direct spare-parts sales.
+  - Phase 13: Simple accounting UI backed by double-entry, Admin-only finance, GST confirmation.
+  - Phase 14: Customer OTP portal.
+  - Phase 15: Release verification & deployment readiness.
+- Database target and changes:
+  - Isolated disposable PG16 (`127.0.0.1:5435`, `cycle_maintenance_test`) rehearsed `apply -> rollback -> reapply` (`46 -> 53 -> 46 -> 53` base tables; `6` `SchemaVersions` rows).
+  - Migration `20261218_01_R631_PurchasesSuppliersAndAccounting.sql` SHA-256: `e9cc93fda9828339d12ce8b03da2a363144316e1baab219874b511d7d05a833a`.
+  - Added `Suppliers`, `Purchases`, `PurchaseItems`, `PurchasePayments`, `Accounts` (`7` protected system accounts), `JournalEntries`, `JournalEntryLines`; extended `Products` (`PurchaseTaxRate`), `ServiceCenterInventory` (`AverageUnitCost`, `TotalInventoryValue`, `ValuationStatus`), `InventoryTransactions` (`UnitCost`, `TotalCost`, `PurchaseId`, `PurchaseItemId`); added immutability triggers on posted purchases, purchase items, and journals.
+- Files created or modified:
+  - Backend: `Data/Migrations/20261218_01_R631_PurchasesSuppliersAndAccounting.sql`, `Data/Migrations/Rollback/20261218_01_R631_Rollback_PurchasesSuppliersAndAccounting.sql`, `Services/PurchasesAndInventory/{PurchaseTaxCalculator,InventoryValuationService,JournalPostingService}.cs`, `Features/Suppliers/{GetSuppliers,GetSupplier,CreateSupplier,UpdateSupplier,DeleteSupplier}/*`, `Features/Purchases/{GetPurchases,GetPurchase,CreatePurchase,PostPurchase}/*`, `Features/Inventory/{GetInventory,GetInventoryDetail,UpdateInventoryThreshold}/*`, `Program.cs`, `Cycle App.Tests/Phase11PurchasesAndInventoryTests.cs`.
+  - Frontend (`/Users/shyamsv/Desktop/cycle`): `src/app/models/api.models.ts`, `src/app/services/{supplier,purchase,inventory}.service.ts`, `src/app/pages/suppliers/suppliers-list.component.ts`, `src/app/pages/purchases/purchases-list.component.ts`, `src/app/pages/inventory/inventory-list.component.ts`, `src/app/app.routes.ts`, `src/app/layout/component/app.topbar.ts`, `src/app/services/phase11-purchases-inventory.spec.ts`.
+- Validation commands and actual results:
+  - Backend: `dotnet build "Cycle App.sln" --no-restore --verbosity minimal` (`0` warnings, `0` errors); `dotnet test "Cycle App.sln" --no-build --verbosity minimal` (`117/117` passed: `111` baseline + `6` Phase 11, `0` failed, `0` skipped, `34s`).
+  - Frontend: `npx tsc --noEmit` (`0` errors); `NODE_OPTIONS="--localstorage-file=/tmp/vitest-localstorage" npm test -- --watch=false` (`16/16` files, `101/101` passed); `npm run build` (`PASS`, `5.619s`, `0` errors).
+- Decisions and assumptions:
+  - `TaxEligibility` defaults to `'Unknown'` (retains recorded tax snapshot and posts tax to `1310 Purchase Tax Tracking (Provisional)` without claiming ITC or inflating inventory cost until accountant confirmation).
+  - Pre-existing `ServiceCenterInventory` rows with `QuantityOnHand > 0` are marked `ValuationStatus = 'Unknown'` rather than inventing zero costs.
+  - Non-Admin staff (`Employee`/`Technician`) can view `/api/inventory` scoped to their assigned service centre with `AverageUnitCost`, `TotalInventoryValue`, and transaction cost fields redacted to `null`.
+- Unresolved risks or blockers:
+  - Live headless Chrome E2E smoke check against running SPA/API was not executed in this session.
+  - Accountant confirmation of GST registration, ITC eligibility, and opening stock balances remains required before production financial reporting.
+  - Production Neon migration `20261218_01_R631_PurchasesSuppliersAndAccounting.sql` remains separately gated.
+- Proposed next action: Proceed to Phase 12 (Workshop-only billing, advance settlement, and `TicketParts` stock consumption integration using `IInventoryValuationService.ConsumeStockAsync`).
+
+### Execution Entry — Phase 12 (Workshop Billing, Invoices, Advances & Settlements)
+- Date and time (with timezone): 2026-12-18T13:33:00+05:30
+- Prompt filename / work package: `docs/implementation-prompts/12-billing-invoices-and-payments-implementation.md` (Prompt 2 of 5)
+- Authorized scope: Additive R6.3.1 billing migration (`20261218_02_R631_WorkshopBillingInvoicesAndAdvances.sql` + rollback), `BillingTaxCalculator`, `BillingJournalService`, `WorkshopInvoicePdfBuilder` (A4 & 80mm thermal PDF), invoice draft/update/issue/settlement/advance/PDF endpoints, Angular `BillingService` & `PaymentsListComponent` (`/billing`, `/payments` redirect), and xUnit + Vitest suites on isolated local PostgreSQL 16. Zero production access, zero commits/pushes/deployments.
+- Outcome: **PASS** (Database migration rehearsal, `120/120` xUnit, `104/104` Vitest, `tsc --noEmit`, and `ng build` all green; live browser verification **NOT RUN** due to missing local Chrome/Playwright binary and carried forward to Phase 15).
+- Database target and changes:
+  - Isolated disposable PG16 (`127.0.0.1:5435`, `cycle_maintenance_test`), `53 -> 54` base tables (`public.TicketAdvances` added), `13` protected system accounts (`1150`, `2200`, `2300`, `4100`, `4200`, `5100` added), `7` `SchemaVersions` rows.
+  - Migration `20261218_02_R631_WorkshopBillingInvoicesAndAdvances.sql` SHA-256: `c109d396291acc87c5fc14a08a9c7d597c802e9e6f0a32f4206fb081a13dd7af` (verified Phase 11 migration SHA-256: `e9cc93fda9828339d12ce8b03da2a363144316e1baab219874b511d7d05a833a`).
+  - Updated `trg_enforce_invoice_immutability()` to allow Drafts (`DRF-*`) to receive official sequential numbers (`generate_service_center_invoice_number`) on issuance while keeping issued/locked invoices 100% immutable.
+- Files created or modified:
+  - Backend: `Data/Migrations/20261218_02_R631_WorkshopBillingInvoicesAndAdvances.sql`, `Data/Migrations/Rollback/20261218_02_R631_Rollback_WorkshopBillingInvoicesAndAdvances.sql`, `Services/Billing/{BillingTaxCalculator,BillingJournalService,WorkshopInvoicePdfBuilder}.cs`, `Features/Billing/{GetInvoices,GetInvoice,CreateInvoice,UpdateInvoice,IssueInvoice,PayInvoice,RecordTicketAdvance,GetTicketAdvances,GetInvoicePdf,GetInvoiceReceipt}/*`, `Program.cs`, `Cycle App.Tests/Phase12BillingInvoicesAndPaymentsTests.cs`.
+  - Frontend (`/Users/shyamsv/Desktop/cycle`): `src/app/models/api.models.ts`, `src/app/services/billing.service.ts`, `src/app/pages/payments/payments-list.component.ts`, `src/app/app.routes.ts`, `src/app/layout/component/app.topbar.ts`, `src/app/services/phase12-billing.spec.ts`.
+- Validation commands and actual results:
+  - Backend: `dotnet build "Cycle App.sln" --no-restore --verbosity minimal` (`0` warnings, `0` errors); `dotnet test "Cycle App.sln" --no-build --verbosity minimal` (`120/120` passed: `117` baseline + `3` Phase 12, `0` failed, `0` skipped, `43s`).
+  - Frontend: `npx tsc --noEmit` (`0` errors); `NODE_OPTIONS="--localstorage-file=/tmp/vitest-localstorage" npm test -- --watch=false` (`17/17` files, `104/104` passed); `npm run build` (`PASS`, `6.702s`, `0` errors).
+  - Live Browser Check: **NOT RUN** (no local Chrome/Playwright binary available; carried forward to Phase 15).
+- Unresolved risks or blockers:
+  - Pending Phase 11 & Phase 12 live desktop/mobile browser verification (carried forward to Phase 15).
+  - Pending client/accountant confirmations: GST registration/ITC eligibility, opening stock balances, FY invoice numbering format approval, formal invoice correction/refund policy, and WhatsApp messaging provider integration (Phase 14).
+  - Production Neon migrations `20261218_01` and `20261218_02` remain separately gated.
+- Proposed next action: Proceed to Phase 13 (Simple accounting UI backed by double-entry journals and GST tracking, consuming existing `JournalEntries`, `Accounts`, and `InvoiceItems` cost snapshots without reconstructing revenue from payments).
+
+### Execution Entry — Phase 13 (Accounts, Finance, Expenses & GST Reporting)
+- Date and time (with timezone): 2026-12-18T13:50:00+05:30
+- Prompt filename / work package: `docs/implementation-prompts/13-accounts-finance-and-gst-implementation.md` (Prompt 3 of 5)
+- Authorized scope: Additive R6.3.1 accounts/expenses migration (`20261218_03_R631_AccountsExpensesAndReporting.sql` + rollback), `AccountsReportingService` (`REPEATABLE READ` snapshots), `ExpensePostingService` (atomic Cash/UPI paid expenses + idempotency + fault hook), `AccountsExportBuilder` (real OpenXML XLSX with formula-injection sanitization & `%PDF-1.4` reports), 18 Admin-only `/api/accounts/*` endpoints, Angular `AccountsService` & `AccountsDashboardComponent` (`/accounts`), and xUnit + Vitest suites on isolated local PostgreSQL 16. Zero production access, zero commits/pushes/deployments.
+- Outcome: **PASS** (Local implementation, `54 -> 56 -> 54 -> 56` migration rehearsal, `123/123` xUnit, `106/106` Vitest, `tsc --noEmit`, and `ng build` all green; live browser verification **NOT RUN** due to missing local Chrome/Playwright binary and carried forward to Phase 15).
+- Database target and changes:
+  - Isolated disposable PG16 (`127.0.0.1:5435`, `cycle_maintenance_test`), `54 -> 56` base tables (`ExpenseCategories`, `Expenses`), `18` protected system accounts (`5200`, `5210`, `5220`, `5230`, `5290` added), `6` seeded `ExpenseCategories`, `8` `SchemaVersions` rows.
+  - Migration `20261218_03_R631_AccountsExpensesAndReporting.sql` SHA-256: `f60cd5fe51ae68e0b3b063d0565e2ba831b723168b1bbeff2a49ef278c60930c`.
+- Files created or modified:
+  - Backend: `Data/Migrations/20261218_03_R631_AccountsExpensesAndReporting.sql`, `Data/Migrations/Rollback/20261218_03_R631_Rollback_AccountsExpensesAndReporting.sql`, `Services/Accounts/{AccountsDateFilterHelper,AccountsExportBuilder,ExpensePostingService,AccountsReportingService}.cs`, `Features/Accounts/{AccountsRequestHelper,AccountsCoreEndpoints,AccountsRegisterEndpoints,AccountsExpenseEndpoints,AccountsExportEndpoint}.cs`, `Program.cs`, `Cycle App.Tests/Phase13AccountsFinanceAndGstTests.cs`.
+  - Frontend (`/Users/shyamsv/Desktop/cycle`): `src/app/models/api.models.ts`, `src/app/services/{accounts,purchase,billing}.service.ts`, `src/app/pages/accounts/accounts-dashboard.component.ts`, `src/app/app.routes.ts`, `src/app/layout/component/app.topbar.ts`, `src/app/services/phase13-accounts.spec.ts`.
+- Validation commands and actual results:
+  - Backend: `dotnet build "Cycle App.sln" --no-restore --verbosity minimal` (`0` warnings, `0` errors); `dotnet test "Cycle App.sln" --no-build --verbosity minimal` (`123/123` passed: `120` baseline + `3` Phase 13, `0` failed, `0` skipped, `37s`).
+  - Frontend: `npx tsc --noEmit` (`0` errors); `NODE_OPTIONS="--localstorage-file=/tmp/vitest-localstorage" npm test -- --watch=false` (`18/18` files, `106/106` passed); `npm run build` (`PASS`, `6.960s`, `0` errors).
+  - Live Browser Check: **NOT RUN** (no local Chrome/Playwright binary; install Playwright/Chromium in Phase 15).
+- Decisions, policy gaps & unresolved risks:
+  - Preserved Admin-only authorization on all finance, invoice, and ticket-detail endpoints; surfaced earlier staff-invoice / Manager-discount role discrepancy as a policy gap for Phase 15/client confirmation rather than broadening access silently.
+  - Pending client/accountant confirmations: GST registration/ITC eligibility, opening stock/financial balances, FY invoice numbering format, formal invoice correction/refund policy, period locking, and OTP/WhatsApp provider credentials (Phase 14).
+  - Production Neon migrations (`20261218_01..03`) remain separately gated.
+- Verdicts:
+  - Local Phase 13 Implementation: **GO**
+  - Phase 14 Readiness: **GO** (Phase 14 must reuse `Invoices`/`Payments` via ownership-scoped customer DTOs without exposing ledger/cost/profit; OTP provider credentials remain pending)
+  - Production Readiness: **NO-GO** (pending live browser verification in Phase 15, accountant confirmations, and gated Neon migrations).
+
+### Execution Entry — Phase 14 (Customer Dashboard & Customer Portal)
+- Date and time (with timezone): 2026-12-18T14:25:00+05:30
+- Prompt filename / work package: `docs/implementation-prompts/14-client-dashboard-and-customer-portal-implementation.md` (Prompt 4 of 5)
+- Authorized scope: Additive R6.3.1 customer portal migration (`20261218_04_R631_CustomerPortalAndOtp.sql` + rollback), provider-independent `CustomerOtpService` + `DisabledCustomerOtpSender` (fails closed without provider config), isolated customer JWT audience (`:customer`) + `token_scope=customer` + `CustomerProfiles.TokenVersion` revocation, 14 ownership-scoped `/api/client/*` endpoints (including A4 PDF download, appointments, feedback, notifications/reminders), Angular `/portal/login` & `/portal` (`customerGuard`, `authInterceptor` token isolation), and xUnit + Vitest suites on isolated local PostgreSQL 16. Zero production access, zero commits/pushes/deployments.
+- Outcome: **PASS** (Local implementation, `56 -> 57 -> 56 -> 57` migration rehearsal, `125/125` xUnit, `109/109` Vitest, `tsc --noEmit`, and `ng build` all green; provider delivery and live browser verification **NOT RUN** / separately gated for Phase 15).
+- Database target and changes:
+  - Isolated disposable PG16 (`127.0.0.1:5435`, `cycle_maintenance_test`), `56 -> 57` base tables (`CustomerOtpChallenges`), `9` `SchemaVersions` rows.
+  - Migration `20261218_04_R631_CustomerPortalAndOtp.sql` SHA-256: `80dc4bed772e7de0937bcd8e2214fd8d4bb8d6b3a8ff199d2c98220418997efd`.
+- Files created or modified:
+  - Backend: `Data/Migrations/20261218_04_R631_CustomerPortalAndOtp.sql`, `Data/Migrations/Rollback/20261218_04_R631_Rollback_CustomerPortalAndOtp.sql`, `Services/Authentication/{IJwtService,JwtService,TokenUserValidationService}.cs`, `Services/ClientPortal/CustomerOtpService.cs`, `Features/ClientPortal/{ClientAuthEndpoints,ClientDashboardAndProfileEndpoints,ClientServicesAndBillingEndpoints,ClientAppointmentsFeedbackNotificationsEndpoints}.cs`, `Program.cs`, `Cycle App.Tests/Phase14CustomerPortalTests.cs`.
+  - Frontend (`/Users/shyamsv/Desktop/cycle`): `src/app/services/client-portal.service.ts`, `src/app/common/guards/customer.guard.ts`, `src/app/common/interceptors/auth.interceptor.ts`, `src/app/pages/portal/{portal-login,portal-dashboard}.component.ts`, `src/app/app.routes.ts`, `src/app/services/phase14-portal.spec.ts`.
+- Validation commands and actual results:
+  - Backend: `dotnet build "Cycle App.sln" --no-restore --verbosity minimal` (`0` warnings, `0` errors); `dotnet test "Cycle App.sln" --no-build --verbosity minimal` (`125/125` passed: `123` baseline + `2` Phase 14, `0` failed, `0` skipped, `38s`).
+  - Frontend: `npx tsc --noEmit` (`0` errors); `NODE_OPTIONS="--localstorage-file=/tmp/vitest-localstorage" npm test -- --watch=false` (`19/19` files, `109/109` passed); `npm run build` (`PASS`, `5.678s`, `0` errors).
+  - Live Browser & Real SMS/WhatsApp Provider: **NOT RUN** (no local Chrome/Playwright binary; no SMS/WhatsApp provider configured).
+- Carried forward to Phase 15:
+  - Live desktop/mobile browser verification (Phases 11–14) with Playwright/Chromium installation.
+  - Unresolved Manager/technician invoice & discount role policy.
+  - Client/accountant confirmations: GST registration/ITC eligibility, opening balances, FY invoice numbering, correction/refund policy, period locking, and SMS/WhatsApp OTP provider credentials.
+- Verdicts:
+  - Local Phase 14 Implementation: **GO**
+  - Provider Delivery Readiness: **NO-GO (Separately Gated)** (`DisabledCustomerOtpSender` active until provider credentials configured)
+  - Browser Readiness: **NOT RUN** (carried to Phase 15)
+  - Phase 15 Readiness: **GO**
+  - Production Readiness: **NO-GO** (pending Phase 15 E2E verification, provider configuration, financial confirmations, and gated Neon migrations).
+
+
+---
+
+### Execution Log — Phase 15: Complete Application Verification & Release Certification (2026-12-18)
+
+- **Prompt:** `docs/implementation-prompts/15-complete-application-verification-and-release.md`
+- **Status:** Completed (Local + Isolated Browser Verification & Release Runbook)
+- **Database & Migration Rehearsal (Disposable PG16 `127.0.0.1:5435`, Production/Neon Untouched):**
+  - Verified SHA-256 checksums for all 4 pending migrations:
+    - `20261218_01_R631_PurchasesSuppliersAndAccounting.sql`: `e9cc93fda9828339d12ce8b03da2a363144316e1baab219874b511d7d05a833a`
+    - `20261218_02_R631_WorkshopBillingInvoicesAndAdvances.sql`: `c109d396291acc87c5fc14a08a9c7d597c802e9e6f0a32f4206fb081a13dd7af`
+    - `20261218_03_R631_AccountsExpensesAndReporting.sql`: `f60cd5fe51ae68e0b3b063d0565e2ba831b723168b1bbeff2a49ef278c60930c`
+    - `20261218_04_R631_CustomerPortalAndOtp.sql`: `80dc4bed772e7de0937bcd8e2214fd8d4bb8d6b3a8ff199d2c98220418997efd`
+  - Executed full forward/rollback/reapply rehearsal (`46 -> 53 -> 54 -> 56 -> 57 -> 56 -> 54 -> 53 -> 46 -> 57`); final verified schema state: `57` base tables, `18` protected system accounts, `9` `SchemaVersions` rows.
+- **Defects Found & Fixed During Phase 15:**
+  - `Features/Purchases/GetPurchases/GetPurchasesEndpoint.cs` & `Features/Billing/GetInvoices/GetInvoicesEndpoint.cs`: Fixed PostgreSQL `42P08: could not determine data type of parameter` when optional `DateOnly?` (`FromDate`/`ToDate`) / nullable filter parameters were `NULL` by adding explicit `CAST(@Param AS ...)` SQL casts.
+  - `Cycle App.Tests/Phase14CustomerPortalTests.cs`: Updated appointment slot test date to avoid repeated-run `409 Conflict` slot collisions on persistent local test databases.
+- **Live Browser & E2E Verification (Playwright Chromium against isolated Angular SPA `127.0.0.1:4299` + .NET API `127.0.0.1:5299` + PG16):**
+  - **Viewports Checked:** Desktop (`1440x900`), Tablet (`768x1024`), Mobile (`390x844`), Narrow (`320x568`) across `/dashboard`, `/services`, `/catalogue/parts`, `/catalogue/services`, `/suppliers`, `/purchases`, `/inventory`, `/billing`, `/accounts`, and `/portal/login`.
+  - **Layout & Runtime:** `0` horizontal overflow failures, `0` uncaught `pageErrors`, `0` unexpected HTTP `5xx`/`404` errors after the `42P08` fix.
+  - **Interactive & Export Flows:** `/accounts` tabs (`Trial Balance`, `Profit & Loss`, `Balance Sheet`, `Cash Flow`, `GST Summary`, `Expenses`), Excel (`.xlsx`) & PDF (`.pdf`) downloads verified; `/suppliers` modal dialog verified.
+  - **RBAC & Customer Portal Isolation:** Technician login confirmed cost/valuation redaction on `/inventory` and `adminGuard` blocking on `/suppliers`, `/purchases`, `/billing`, `/accounts`; unauthenticated `/portal` redirected to `/portal/login`, and OTP request cleanly surfaced fail-closed `503 OTP_PROVIDER_UNAVAILABLE` (`DisabledCustomerOtpSender`).
+  - **Cold vs Warm Dashboard Load:** Cold `1636ms` (`35` total requests, `6` API requests); Warm `944ms` (`31` total requests, `2` API requests).
+- **Final Verification After Last Edit:**
+  - Backend: `dotnet test "Cycle App.sln" --verbosity minimal` -> **125/125 passed** (`0` failed, `0` skipped, `37s`).
+  - Frontend: `npx tsc --noEmit` (`0` errors), `npm test -- --watch=false` -> **19/19 files, 109/109 passed**, `npm run build` (`6.830s`, `0` errors).
+- **Release Artifact Created:** `docs/release/15-production-migration-and-release-runbook.md` (not executed).
+- **Verdicts:**
+  - Local Code & Tests: **PASS**
+  - Migration Checksums & Rehearsal: **PASS**
+  - Browser Readiness (Desktop/Tablet/Mobile/320px): **PASS**
+  - Financial Completeness: **CONDITIONAL** (pending accountant COA/GST sign-off & opening stock/WAC)
+  - Provider Delivery Readiness: **BLOCKED (INTENTIONAL)** (`DisabledCustomerOtpSender` active until SMS/WhatsApp credentials are configured)
+  - Production Migration Execution: **NOT EXECUTED**
+  - Production Release Readiness: **HOLD FOR CLIENT/PROVIDER GATES** (no Phase 16/17 code phase required; only operational/client gates remain before executing the release runbook).
+
+
+---
+
+### Execution Log — Phase 16: Client Requirements Gap Closure & Integration (2026-12-18)
+
+- **Prompt:** `docs/implementation-prompts/16-client-requirements-gap-closure-and-integration.md`
+- **Repositories & Branches (Uncommitted, Zero Git Commits/Pushes):**
+  - Backend: `/Users/shyamsv/Desktop/apinew/Cycle-maintenance-Application` (`feature/phase-03-canonical-backend`, HEAD `e41af8d59d395ce7bde5a32b5d6eeccd596bb997`)
+  - Frontend: `/Users/shyamsv/Desktop/cycle` (`resetpassword`, HEAD `be1ea4258d747d281da868eb39685208ed4b7ced`)
+- **Database & Migration Rehearsal (Disposable PG16 `127.0.0.1:5435`, Production/Neon Untouched):**
+  - Verified all 4 Phase 11–14 migration SHA-256 checksums match verbatim (`20261218_01..04`).
+  - Rehearsed `46 -> 53 -> 54 -> 56 -> 57 -> 56 -> 54 -> 53 -> 46 -> 57` cleanly; final schema: `57` base tables, `18` protected accounts, `9` `schemaversions` rows. No new DDL migration required in Phase 16.
+- **Confirmed Gaps Closed:**
+  1. **Financial Report Frontend Coverage (Stage E):** Added `getLedger`, `getPurchaseRegister`, `getSalesRegister`, `getStockValuation`, `getProductProfitability`, `getCustomerDues`, and `getSupplierDues` in `src/app/services/accounts.service.ts` and wired all 6 missing report tabs (`General Ledger`, `Purchase Register`, `Sales Register`, `Stock Valuation`, `Product Profitability`, `Customer & Supplier Dues`) into `src/app/pages/accounts/accounts-dashboard.component.ts` + unit tests in `src/app/services/phase16-accounts-reports.spec.ts`.
+  2. **In-Portal Status Notifications & Due-Date Reminders (Stage D):** Created `Services/ClientPortal/CustomerNotificationService.cs`, registered in `Program.cs`, and hooked into `UpdateTicketEndpoint.cs`, `CompleteTicketEndpoint.cs`, `CancelTicketEndpoint.cs`, and `ClientAppointmentsFeedbackNotificationsEndpoints.cs` (`GetClientNotificationsEndpoint`), generating deduplicated `Queued` `NotificationLogs` rows on committed status transitions and authorized `Cycles.NextServiceDueDate` without fabricating missing due dates or sending external messages.
+  3. **OTP Failure Hardening (Stage D):** Updated `Services/ClientPortal/CustomerOtpService.cs` to supersede `CustomerOtpChallenges` immediately if `ICustomerOtpSender.SendOtpAsync` fails.
+  4. **Stage A/E/D Automated Regressions:** Added `Cycle App.Tests/Phase16GapClosureTests.cs` covering optional `NULL` filters (`42P08`), failed OTP challenge invalidation, notification/reminder deduplication, and full Stage E financial fixture reconciliation (`10 @ 150` purchase -> `200` UPI advance -> `1150` invoice -> `950` Cash settlement -> `100` Cash expense -> `8 @ 150 = 1200` remaining stock + zero unbalanced journals).
+- **Deliverables Created:**
+  - `docs/implementation-prompts/16-client-requirements-traceability.md` (all `Q01–Q58` + `R01–R07`)
+  - `docs/implementation-prompts/16-phase16-policy-decision-and-role-matrix.md` (role matrix, opening balance checklist, `PD-01..PD-07`)
+  - Sanitized screenshots in `docs/audit-reports/phase-16/` (`accounts-desktop.png`, `billing-mobile.png`, `portal-desktop.png`)
+  - Updated `docs/release/15-production-migration-and-release-runbook.md` migration paths.
+- **Final Verification After Last Edit:**
+  - Backend: `dotnet test "Cycle App.sln" --verbosity minimal` -> **129/129 passed** (`0` failed, `0` skipped, `44s`).
+  - Frontend: `npx tsc --noEmit` (`0` errors), `npm test -- --watch=false` -> **20/20 files, 110/110 passed** (`3.62s`), `npm run build` (`0` errors).
+  - Browser (Playwright Chromium on `1440x900`, `768x1024`, `390x844`, `320x568`): All 12 `/accounts` tabs, genuine XLSX (`PK`, `2842` bytes) & PDF (`%PDF-`, `2554` bytes) downloads, `0` overflow failures, `0` pageErrors, Technician cost redaction & RBAC, fail-closed `503` OTP, and authenticated `/portal` UI verified.
+- **Separate Verdicts:**
+  - Questionnaire Traceability (`58/58` + `R01–R07`): **PASS**
+  - Scoped Implementation & Automated Regressions: **PASS** (`129/129` xUnit, `110/110` Vitest)
+  - Invoice / Manager / Technician Policy (`PD-01`, `PD-02`): **POLICY BLOCKED** (restrictive `Admin`-only permissions preserved)
+  - OTP Local Security: **PASS** (fail-closed `503` + test-fake/failure invalidation verified)
+  - External OTP & Notification Delivery (`PD-07`): **PROVIDER BLOCKED / NOT RUN**
+  - Report Frontend (All 12 Views + Exports): **PASS**
+  - Opening Balances (`PD-06`): **POLICY BLOCKED / CONDITIONAL**
+  - Browser Verification: **PASS**
+  - Production Migration & Release: **NOT EXECUTED / HOLD FOR CLIENT & PROVIDER GATES**
+- **Confirmation:** Zero production/Neon access, zero git commits, zero pushes, zero deployments, and zero real SMS/WhatsApp messages were sent.
+
+
+---
+
+### Execution Log — Phase 17: Final Policy Implementation, Integration & Release Readiness (2026-12-19)
+
+- **Prompt:** `docs/implementation-prompts/17-final-policy-implementation-integration-and-release-readiness.md`
+- **Repositories & Branches (Uncommitted, Zero Git Commits/Pushes):**
+  - Backend: `/Users/shyamsv/Desktop/apinew/Cycle-maintenance-Application` (`feature/phase-03-canonical-backend`, HEAD `e41af8d59d395ce7bde5a32b5d6eeccd596bb997`)
+  - Frontend: `/Users/shyamsv/Desktop/cycle` (`resetpassword`, HEAD `be1ea4258d747d281da868eb39685208ed4b7ced`)
+- **Migration & Checksums (Disposable PG16 `127.0.0.1:5435`, Production/Neon Untouched):**
+  - Prior 4 migrations (`20261218_01..04`) checksum-verified.
+  - Added `20261219_01_R631_ManagerRoleDiscountApprovalAndDualOtp.sql` (SHA-256: `a8c793985dd5a9bfebde33df9c1e6a10bfafecea51111a8d187f9cf7c9405534`) + `Rollback/20261219_01_R631_Rollback_ManagerRoleDiscountApprovalAndDualOtp.sql`; rehearsed apply -> rollback -> reapply (`SchemaVersions` `9 -> 10 -> 9 -> 10`, `57` base tables, `18` protected accounts, `5` roles).
+- **Implemented Scope (`P17-01`–`P17-08`):**
+  - **`Manager` Role & Workshop Operations (`P17-03`):** `CurrentUserService`, `WorkshopScopeHelper`, scoped `DashBoards`, `Tickets`, `Customers`, `Cycles`, `Misc`, `ServiceHistory`, `Users/GetWorkload`, add-only `CreatePart`/`CreateService` with `ManagerAction` audit log, `Inventory` cost-redacted; `Accounts`, `Purchases`, `Suppliers`, `Users` admin, `Payments`, `Advances`, and `CancelTicket` remain `403`.
+  - **Scoped Workshop Billing & Discount Security (`P17-01`, `P17-02`):** `BillingAuthorizationHelper` + `Create/Update/Issue/GetInvoice*` (`Admin`, `Manager` center-scoped, `Technician` assigned+center-scoped; `Employee` `403`). Server-side price/discount tamper rejection and `DiscountApprovedSnapshotHash` verification for Technician issuance of approved discounted drafts. Frontend `billingGuard`, `workshopManagerGuard`, `AuthService.hasBackendRole()`, `app.topbar.ts`, and `payments-list.component.ts` updated.
+  - **Dual-Channel SMS & WhatsApp OTP (`P17-04`):** `CustomerOtpService` + `ClientAuthEndpoints` + `portal-login.component.ts` + `client-portal.service.ts` with shared cooldown/rate-limits, exception/timeout challenge supersession, and `DisabledCustomerOtpSender` fail-closed `503` default.
+  - **Automatic 3-Day Service Reminders (`P17-05`):** `CustomerNotificationService` (`Asia/Kolkata`, `due - 3..0` with stale queued cleanup) + `ServiceReminderHostedService` (15m `PeriodicTimer` + PostgreSQL advisory lock).
+  - **Deferred Policies (`P17-06`–`P17-08`):** Opening balances, invoice corrections/refunds, and period locking explicitly not implemented.
+- **Final Verification After Last Edit:**
+  - Backend: `dotnet test "Cycle App.sln" --verbosity minimal` -> **133/133 passed** (`0` failed, `0` skipped).
+  - Frontend: `npx tsc --noEmit` (`0` errors), `npm test -- --watch=false` -> **21/21 files, 112/112 passed**, `npm run build` (`6.053s`, `0` errors).
+  - Live Browser E2E (Playwright Chromium on `1440x900`, `768x1024`, `390x844`, `320x568`): Real SMS & WhatsApp OTP form logins via `OtpTestStartup` out-of-band file sink (real `verify-otp` JWTs, zero token injection), Manager/Technician/Admin RBAC, all 12 `/accounts` tabs + genuine XLSX (`PK`, `2851` bytes) & PDF (`%PDF-`, `2554` bytes) downloads, `0` overflow failures, `0` pageErrors, `0` unexpected HTTP errors. Screenshots retained in `docs/audit-reports/phase-17/`.
+- **Verdicts:**
+  - Local Code, Automated Regressions & Browser E2E: **PASS**
+  - Migration Checksums & Disposable Rehearsal: **PASS**
+  - External SMS/WhatsApp OTP & Reminder Delivery: **PROVIDER BLOCKED / NOT RUN**
+  - Deferred Financial Policies (`P17-06`–`P17-08`), GST/ITC & Payment Authority: **DEFERRED / POLICY BLOCKED**
+  - Production Migration & Release: **NOT EXECUTED / HOLD FOR PROVIDER & CLIENT GATES**
+- **Confirmation:** Zero production/Neon access, zero real SMS/WhatsApp/email delivery, zero Git commits, zero pushes, and zero deployments.
+
+
+---
+
+### Execution Log — Phase 17.1: Database Schema Reconciliation & Pre-Migration Readiness (2026-12-19)
+
+- **Prompt:** `docs/implementation-prompts/17.1-database-schema-reconciliation-and-endpoint-verification.md`
+- **Incident Root Cause (`Trace ID: 00-16516d6a8914a75938efd49e20976dc2-609bcb7ed9f6b83e-00`):**
+  - Confirmed `42P01` (`public.suppliers`, `public.purchases`) and `42703` (`servicecenterinventory.valuationstatus`, `invoices.bicyclesnapshot`, `cycles.nextserviceduedate`) occur when Phase 17 API runs against a `46`-table / `5`-`schemaversions` Phase 10.2 database.
+  - Mapped exact source lines (`GetSuppliersEndpoint.cs:63,77`, `GetPurchasesEndpoint.cs:54,85`, `GetInventoryEndpoint.cs:89,128`, `GetInvoicesEndpoint.cs:80`, `CustomerNotificationService.cs:136,146`) to pending migrations `20261218_01..04` + `20261219_01`.
+- **Rehearsal & Backup/Restore Verification (Disposable PG16 `127.0.0.1:5435`, Neon/Production Untouched):**
+  - Verified SHA-256 checksums for all 5 baseline (`20261214_01..04`, `20261216_01`), 5 pending (`20261218_01..04`, `20261219_01`), and 5 rollback scripts.
+  - Rehearsed `46/5 -> 53/6 -> 54/7 -> 56/8 -> 57/9 -> 57/10`, reverse rollback `57/10 -> 46/5`, reapply `57/10`, duplicate-migration halt, and `pg_dump`/`pg_restore` recovery (`289,370` bytes, SHA-256 `1aa00f19441c8e820022bf851cb1b8bcef135d3b39c0381cff45264ac4fd9316`).
+- **Regressions & Local Smoke Verification:**
+  - Backend: `dotnet build` (`0` warnings/errors) + `dotnet test "Cycle App.sln" --no-build --verbosity minimal` -> **133/133 passed** (`39 s`).
+  - Frontend: `npx tsc --noEmit` (`0` errors), `npm test -- --watch=false` -> **21/21 files, 112/112 passed**, `npm run build` (`6.919 s`, `0` errors).
+  - Local API smoke check: `/api/suppliers -> 200`, `/api/purchases -> 200`, `/api/inventory -> 200`, `/api/invoices -> 200`, `/api/client/auth/request-otp -> 503` (`DisabledCustomerOtpSender` active).
+- **Deliverables Updated:**
+  - Created `docs/implementation-prompts/17.1-database-schema-reconciliation-and-endpoint-verification-report.md`
+  - Updated `docs/implementation-prompts/16-client-requirements-traceability.md` and `docs/release/15-production-migration-and-release-runbook.md`
+- **Verdict & Mandatory Stop:**
+  - **STOPPED AT SECTION 10 PRODUCTION APPROVAL GATE.** Local rehearsal & regressions **PASS**; Neon target identity (`project/branch/endpoint ID`), live pre-migration backup/restore, and production migration execution remain **NOT EXECUTED** pending explicit user authorization.
+  - Zero production/Neon access, zero real messages, zero Git commits, zero pushes, and zero deployments.
+
+
+---
+
+### Execution Log — Phase 17.1 Stage B & Stage C: Neon Target & Backup/Restore Verification (2026-12-20)
+
+- **Authorized Scope:** Read-only Neon target verification (Stage B) and secure pre-migration backup + isolated PG16 restoration verification (Stage C) only.
+- **Verified Target Identity:**
+  - Project: `cycle-maintenance-dev` (`cool-waterfall-29086461`, `aws-us-east-2`, PostgreSQL 16)
+  - Branch: `production` (`br-crimson-heart-bd1eo6we`, `primary: true`, `default: true`)
+  - Endpoint: `ep-dark-wildflower-bdnohf8y` (`ep-dark-wildflower-bdnohf8y.c-8.us-east-2.aws.neon.tech`), matching `dotnet user-secrets` `DefaultConnection`.
+- **Read-Only SQL Evidence Pack (`cycle-maintenance`, `cycle-maintenance_owner`, `PostgreSQL 16.16`):**
+  - Confirmed `46` base tables, `5` `schemaversions` rows (`20261214_01..04`, `20261216_01`), `NULL` for all 11 pending Phase 11–14 tables, `present = f` for all 9 checked columns, `roles = 2` (`Admin`, `Technician`).
+- **Backup & Restore Verification:**
+  - Captured `~/.config/cycle-maintenance-local/backups/p171_prod_pre_20261220.dump` (`293,175` bytes, `505` TOC entries, `56s`, SHA-256 `c0798005d8120a0a5246de5cd6b822e0570eb4e404e1cfd0fe37b7d19f8d8342`, `chmod 600`).
+  - Restored to disposable PG16 (`--exit-on-error`, `<1s`), then rehearsed all 5 pending migrations (`46/5 -> 57/10`, `18` protected accounts, `3` roles `Admin, Manager, Technician`, 100% business data preserved: `users=5`, `centers=1`, `customers=2`, `cycles=2`, `products=5`, `services=5`, `tickets=1`).
+- **Status & Boundaries:**
+  - Stage B (**PASS**) and Stage C (**PASS**).
+  - **STOPPED AT PRODUCTION MIGRATION APPROVAL GATE.** Zero production DDL/DML, zero Git commits, zero pushes, zero deployments, and zero real SMS/WhatsApp/email messages.
+
+
+---
+
+### Execution Log — Phase 17.1 Stage H: Production Database Migration Executed (2026-12-20)
+
+- **Authorized Target:** Neon `cycle-maintenance-dev` (`cool-waterfall-29086461`), branch `production` (`br-crimson-heart-bd1eo6we`), endpoint `ep-dark-wildflower-bdnohf8y`, database `cycle-maintenance`.
+- **Quiescence & Fresh Recovery Backup:**
+  - Verified `0` other active connections on `cycle-maintenance` (`46` tables, `5` `schemaversions`).
+  - Captured `~/.config/cycle-maintenance-local/backups/p171_prod_fresh_20261220.dump` (`293,175` bytes, SHA-256 `68d1e0652650d02465aff35a8ee4548f4f4ede39137e130441db076f3b4fc377`) and verified clean isolated PG16 restoration (`--exit-on-error`, `46` tables).
+- **Ordered Migration Checkpoints (`ON_ERROR_STOP=1`, `52s`):**
+  - `20261218_01_R631_PurchasesSuppliersAndAccounting.sql` -> `53|6`
+  - `20261218_02_R631_WorkshopBillingInvoicesAndAdvances.sql` -> `54|7`
+  - `20261218_03_R631_AccountsExpensesAndReporting.sql` -> `56|8`
+  - `20261218_04_R631_CustomerPortalAndOtp.sql` -> `57|9`
+  - `20261219_01_R631_ManagerRoleDiscountApprovalAndDualOtp.sql` -> `57|10`
+- **Read-Only Post-Migration Verification (`BEGIN TRANSACTION READ ONLY`):**
+  - Confirmed `57` base tables, `10` `schemaversions` rows (matching SHA-256 checksums), `18` protected system accounts, `3` roles (`Admin`, `Manager`, `Technician`), and 100% preserved business records (`users=5`, `servicecenters=1`, `customerprofiles=2`, `cycles=2`, `products=5`, `services=5`, `tickets=1`).
+- **Status & Boundaries:**
+  - Stage H Production Database Migration: **PASS** (read-only DB verification **PASS**; external HTTP endpoint probing **NOT EXECUTED** — no live API URL/token provided in session; user performing functional/UI testing).
+  - Customer login rollout, SMS/WhatsApp OTP, and external notifications remain **POSTPONED**.
+  - Zero Git commits, zero pushes, zero application deployments, and zero real SMS/WhatsApp/email messages.
+
+
+---
+
+### Execution Log — Phase 17.2: End-to-End Purchase, Inventory, Billing and Accounts Integration Verification (2026-12-20)
+
+- **Actual Work Completed:**
+  - Executed complete browser (headless Chromium) and API end-to-end verification across Parts Catalogue → Supplier → Purchase → Inventory → Service Ticket → Invoice → Payment → Accounts & Financial Reports in an isolated PostgreSQL 16 environment (`127.0.0.1:5436`, `cycle_maintenance_dev` & `cycle_maintenance_test`, `57` base tables, `10` `schemaversions`, `18` system accounts, `3` roles).
+  - Verified Scenarios A–I, including weighted average cost (`(10 × 150 + 20 × 180) / 30 = ₹170`), stock deduction (`30 → 28`), COGS (`₹340`), gross profit (`₹160`), closing stock (`₹4,760`), output GST (`₹25`), A4 PDF (`invoice-MAIN-000001.pdf`) & 80mm thermal receipt (`receipt-MAIN-000001.pdf`), Cash/UPI/advance payments, all 12 Accounts report tabs + XLSX/PDF exports, duplicate/negative/over-stock rejections (`409`/`400`), and Admin/Manager/Technician RBAC.
+- **Database Tables & Relationships Verified:**
+  - Verified `142` FK constraints, `0` orphan rows (`purchaseitems`, `inventorytransactions`, `invoiceitems`), `0` unbalanced journals (`PurchasePost`, `InvoiceIssue`, `InvoiceCogs`, `InvoicePayment`), and single authoritative `Products` identity across modules.
+- **Frontend & Backend Files Inspected / Changed:**
+  - Inspected: `app.routes.ts`, `parts-catalogue.component.ts`, `parts.service.ts`, `api.models.ts`, `service-form.component.ts`, `payments-list.component.ts`, `CreatePartEndpoint.cs`, `CreateTicketValidator.cs`, `AccountsCoreEndpoints.cs`, `AccountsRegisterEndpoints.cs`.
+  - Changed:
+    - `Cycle App/Cycle App/Features/Parts/CreatePart/CreatePartEndpoint.cs` (added optional `GstRate` persistence to `Products.GstRate`, defaulting to `12m` when omitted)
+    - `/Users/shyamsv/Desktop/cycle/src/app/models/api.models.ts` (added optional `gstRate?: number` on `CreatePartRequest`)
+    - `/Users/shyamsv/Desktop/cycle/src/app/pages/catalogue/parts-catalogue.component.ts` (removed `[readonly]="true"` on `#part-selling-price`, sent `gstRate` when dirty, added `isAdmin()` UI guard on Edit/Deactivate/Reactivate)
+    - `/Users/shyamsv/Desktop/cycle/src/app/pages/services-mgmt/service-form.component.ts` (removed `Validators.required` on hidden `contactEmail`)
+- **Defects Identified:**
+  1. `#part-selling-price` `[readonly]="true"` prevented setting retail markup (`₹250` on `₹150` cost). Fixed & verified.
+  2. `service-form.component.ts` required hidden `contactEmail`, blocking ticket creation for customers without email. Fixed & verified.
+  3. `CreatePartEndpoint.cs` / `PartsCatalogueComponent` did not persist `GstRate` (`5%` defaulted to `12.00`). Fixed & re-verified in Chromium + PostgreSQL (`100.00|180.00|5.00`).
+- **Financial & Automated Test Results:**
+  - Financial reconciliation: Purchases `₹5,100`, Sales excl. GST `₹500`, Output GST `₹25`, COGS `₹340`, Gross Profit `₹160`, Closing Stock `₹4,760`, Cash Received `₹525`, Trial Balance & Balance Sheet balanced (`Assets 185 = Liab 25 + Equity 160`).
+  - Backend: `dotnet build` (`0` warnings/errors) + `dotnet test` **133/133 passed**.
+  - Frontend: `npx tsc --noEmit` + `NODE_OPTIONS="--no-experimental-webstorage" npm test -- --watch=false` **21/21 files, 112/112 passed** + `npm run build` clean.
+  - Browser & Viewports (`1440×900`, `768×1024`, `390×844`, `320×700`): `0` horizontal overflow, `0` HTTP 500s, `0` console errors.
+- **Remaining Blockers & Readiness Verdict:**
+  - **Report:** `docs/implementation-prompts/17.2-purchase-inventory-billing-accounts-integration-report.md`
+  - **Verdict:** **PASS** (isolated end-to-end integration verified; customer login, SMS OTP, and WhatsApp integration remain postponed; Neon production untouched).
+  - **Next Recommended Action:** Review the Phase 17.2 fixes and report, then authorize Git commit/deployment when ready for live user acceptance testing.
+
+
+---
+
+### Execution Log — Phase 17.3: Admin Parts, Purchase, Inventory and Service Consumption Audit (2026-12-20)
+
+- **Actual Work Completed:**
+  - Conducted a read-only end-to-end audit of Parts Catalogue, Suppliers, Purchases, Inventory, Service Tickets, TicketParts, Invoices, Payments, and Accounting Journals across the Angular frontend, .NET backend, and 57-table PostgreSQL 16 schema.
+  - Authored 14 read-only PostgreSQL 16 verification queries in `docs/implementation-prompts/17.3-admin-inventory-lifecycle-verification.sql` and validated all 14 queries (`ON_ERROR_STOP=1`, exit code `0`) against a clean isolated PostgreSQL 16 instance with all 10 migrations applied.
+  - Authored the complete audit report in `docs/implementation-prompts/17.3-admin-inventory-lifecycle-audit-report.md` covering the 15-step Admin workflow, stock deduction timing, reservation investigation, Shimano Brake Pad walkthrough, and feature verification matrix.
+- **Files Inspected:**
+  - Backend: `Features/Parts/CreatePart/CreatePartEndpoint.cs`, `Features/Billing/IssueInvoice/IssueInvoiceEndpoint.cs`, `Features/Inventory/GetInventoryDetail/GetInventoryDetailEndpoint.cs`, `dbcreation/new.sql`, `Data/Migrations/*.sql`.
+  - Frontend: `src/app/pages/catalogue/parts-catalogue.component.ts`, `src/app/pages/services-mgmt/service-form.component.ts`, `src/app/pages/payments/payments-list.component.ts`, `src/app/app.routes.ts`.
+- **SQL Validation Results:**
+  - Initial validation caught `statuses.isclosed` (actual column is `statuses.isterminal`); corrected Query 07 and re-validated all 14 queries cleanly (`SQL_VALIDATION_EXIT=0`, `14` result sets).
+- **Detected Gaps:**
+  1. `public.ticketparts` table exists in the schema, but neither the Angular ticket UI nor ticket API endpoints read/write `TicketParts`; parts are attached at Invoice Draft creation (`/billing`) and deducted at `IssueInvoiceEndpoint`.
+  2. `ServiceCenterInventory` has no `ReservedQuantity` column, so multiple active tickets or draft invoices can reference the same physical stock; over-consumption is blocked at `Issue` time (`400 BadRequest`).
+- **Recommendations & Next Actions:**
+  - **Deliverables:** `docs/implementation-prompts/17.3-admin-inventory-lifecycle-verification.sql` and `docs/implementation-prompts/17.3-admin-inventory-lifecycle-audit-report.md`.
+  - **Safety:** Zero application code changes, zero production DB access, zero new migrations, zero Git commits/pushes/deployments, zero real SMS/WhatsApp/email delivery.
+  - **Next Recommended Action:** Manually execute `17.3-admin-inventory-lifecycle-verification.sql` in the Neon SQL Editor and review the audit findings before authorizing any optional `TicketParts`/reservation enhancements.
+
+
+---
+
+### Execution Log — Phase 17.4: Ticket Parts, Stock Reservation, Consumption and Automatic Invoice Integration (2026-12-20)
+
+- **Actual Work Completed:**
+  - Implemented all five confirmed Phase 17.4 decisions (`P17.4-01`..`P17.4-05`): atomic ticket-save stock reservation (`TicketParts` + `ServiceCenterInventory.ReservedQuantity`), assigned-technician idempotent usage confirmation (`POST /api/tickets/{ticketId}/parts/{ticketPartId}/confirm-use`), automatic invoice population (`CreateInvoiceEndpoint` `StockHandlingMode = 'TicketConsumption'`), automatic release of unused reservations on edit/completion/cancellation, and server + UI shortage blocking (`409 Conflict`).
+  - Implemented WIP clearing accounting (`1250 Workshop Job Cost / WIP Clearing`) decoupling physical inventory deduction at `ConfirmPartUse` (`Dr 1250 / Cr 1200`) from COGS recognition (`Dr 5100 / Cr 1250`) via `InvoiceItemConsumptionLinks` without mutating immutable `InvoiceItems`.
+  - Integrated Angular UI (`service-form.component.ts` Spare Parts & Stock Reservation + Technician Confirm Used, `inventory-list.component.ts` On Hand / Reserved / Available, `payments-list.component.ts` Authoritative Ticket Parts auto-population, `ticket.service.ts` cache invalidation).
+- **Schema & Migration Rehearsal:**
+  - Created `Data/Migrations/20261220_01_R631_TicketPartsReservationConsumption.sql` and `Rollback/20261220_01_R631_TicketPartsReservationConsumption_Rollback.sql`.
+  - Rehearsed apply (`57|10|18` → `60|11|19`), duplicate-application halt guard (`HALTED_OK`), rollback (`57|10|18`), and reapply (`60|11|19`) on isolated PostgreSQL 16.
+  - Validated all 9 read-only verification queries in `docs/implementation-prompts/17.4-ticket-parts-stock-reservation-verification.sql` (`ON_ERROR_STOP=1`, exit code `0`).
+- **Verification Results:**
+  - Backend: `dotnet build` (`0` errors) + `dotnet test` **136 / 136 passed** (including `Phase174TicketPartsReservationTests` H1 lifecycle, H2 real concurrent competing reservations, H3/H4 technician-only auth, early-issue reconciliation & mismatch conflict flagging).
+  - Frontend: `npx tsc --noEmit` + `NODE_OPTIONS="--no-experimental-webstorage" npm test -- --watch=false` **22 / 22 files, 114 / 114 passed** + `npm run build` clean.
+  - Playwright Browser E2E (`127.0.0.1:4298` -> `127.0.0.1:5298` -> PG16 `5436`): verified end-to-end reservation (`30|2|28`), technician confirmation (`28|0|28`), auto-populated invoice (`MAIN-000001`, `₹525.00`, `Paid`), `0` unbalanced journals, `0` mobile overflow (`390×844`), `0` HTTP `500`s, `0` console errors.
+- **Deliverables & Gate Status:**
+  - Report: `docs/implementation-prompts/17.4-ticket-parts-stock-reservation-consumption-and-invoice-integration-report.md`
+  - SQL: `docs/implementation-prompts/17.4-ticket-parts-stock-reservation-verification.sql`
+  - Runbook updated: `docs/release/15-production-migration-and-release-runbook.md`
+  - **STOPPED AT PRODUCTION APPROVAL GATE.** Zero Neon production access, zero production migrations, zero Git commits, zero pushes, zero deployments, and zero real SMS/WhatsApp/email delivery. Customer login and external OTP providers remain postponed.
+
+
+---
+
+### Execution Log — Phase 17.5: Product Codes (SKU), HSN/SAC, Optional Suppliers & Multi-Vendor Incoming Goods (2026-12-20)
+
+- **Actual Work Completed:**
+  - Implemented all seven confirmed Phase 17.5 requirements (`P17.5-01`–`P17.5-07`): mandatory manual `Sku` (case/whitespace-normalized uniqueness) and `HsnSacCode` (shared allowed) on `POST/PUT /api/parts` (`403` policy block for Manager pending confirmation), optional `SupplierId` (`NULL`) across `Purchases` and `AccountsRegisterEndpoints` (`LEFT JOIN` + `'Not specified'`), inline `+ New Product` creation from Incoming Goods reusing `POST /api/parts`, transactional multi-vendor incoming-goods batch endpoints (`POST /api/purchases/batch`, `POST /api/purchases/batch/post`) with deterministic `ProductId` locking and idempotency, WAC updates preserving catalogue `UnitPrice`, and per-line purchase GST defaults (`PurchaseTaxRate` / `GstRate`) with `0%` override support.
+  - Integrated Angular UI in `parts-catalogue.component.ts`, `purchases-list.component.ts`, `service-form.component.ts`, `purchase.service.ts`, and `api.models.ts`.
+- **Schema & Migration Rehearsal:**
+  - Created `Data/Migrations/20261220_02_R631_ProductCodesHsnOptionalSuppliersIncomingBatches.sql` (SHA-256 `39b6121c344f3804ecee29b06f2b0029c89d229073ec573a8de0badbb7afab59`) and `Rollback/20261220_02_R631_ProductCodesHsnOptionalSuppliersIncomingBatches_Rollback.sql`, preserving `20261220_01_R631_TicketPartsReservationConsumption.sql` (`33b847242faaee6a1a0ae358ea019546f9e0c0fd45e32f53cb237a5a481230af`) byte-for-byte.
+  - Rehearsed apply (`60|12|19`), duplicate-application halt guard (`HALTED_OK`), rollback (`60|11|19`), and reapply (`60|12|19`) on isolated PostgreSQL 16.
+  - Validated all 7 read-only verification queries in `docs/implementation-prompts/17.5-product-codes-hsn-multi-vendor-purchase-verification.sql` (`ON_ERROR_STOP=1`, exit code `0`).
+- **Verification Results:**
+  - Backend: `dotnet build "Cycle App.sln" --no-restore` (`0` warnings/errors) + `dotnet test "Cycle App.sln" --no-restore` **140 / 140 passed** (`Phase175MultiVendorPurchaseAndSkuTests`: 4/4 passed).
+  - Frontend: `npx tsc --noEmit` + `npm run build` (`0` errors) + `NODE_OPTIONS="--no-experimental-webstorage" npm test -- --watch=false` **23 / 23 files, 117 / 117 passed**.
+  - Playwright Chromium E2E (`http://localhost:4200` → isolated API `127.0.0.1:5288` → PG16 `5436`): verified `/admin/login`, `/catalogue/parts` SKU/HSN creation, `/purchases` inline `+ New Product` and multi-vendor group #2, `0` console errors, `0` HTTP `500`s, `0` horizontal overflow across `1440×900`, `768×1024`, `390×844`, and `320×640`.
+- **Deliverables & Gate Status:**
+  - Report: `docs/implementation-prompts/17.5-product-codes-hsn-multi-vendor-purchase-and-inventory-integration-report.md`
+  - SQL: `docs/implementation-prompts/17.5-product-codes-hsn-multi-vendor-purchase-verification.sql`
+  - Traceability / Policy / Runbook updated: `16-client-requirements-traceability.md`, `16-phase16-policy-decision-and-role-matrix.md`, `15-production-migration-and-release-runbook.md`.
+  - **STOPPED BEFORE PRODUCTION.** Zero Neon production access, zero production migrations (`20261220_01` and `20261220_02` pending approval), zero Git commits, zero pushes, zero deployments, and zero real SMS/WhatsApp/email delivery. Customer login and external OTP providers remain postponed.
+
+
+---
+
+### Execution Log — Phase 17.6: Combined Inventory, Purchase, Billing Verification & Production Migration Readiness (2026-12-20)
+
+- **Actual Work Completed:**
+  - Verified SHA-256 checksums for all 12 forward migrations (`20261214_01`–`20261220_02`) and both rollback scripts (`20261220_01_Rollback` `ebb365a9...`, `20261220_02_Rollback` `79155f28...`).
+  - Rehearsed combined migration & backup/recovery on disposable PG16 (`5437`): `cycle_p176_base` (`57|10|18`) → custom `pg_dump` (`343,179` bytes, `SHA-256: 1a89923a...`) → `pg_restore` (`57|10|18`, `<1s`) → `20261220_01` (`60|11|19`) → `20261220_02` (`60|12|19`), duplicate-apply halt guards (`DUP_M01=HALTED_OK`, `DUP_M02=HALTED_OK`), rollback `02→01→base` (`57|10|18`), reapply (`60|12|19`), and incompatible normalized SKU collision abort (`INCOMPAT_DUP_ABORT=HALTED_OK`, `60|11|19`).
+  - Identified and fixed a confirmed defect in `PostIncomingBatchEndpoint.cs` where sharing one batch `IdempotencyKey` across multiple `Purchases` rows violated `Purchases` unique `IdempotencyKey` constraint (`409`); scoped key per purchase (`{idempotencyKey}:{purchase.Id:N}`) with regression coverage in `Phase175MultiVendorPurchaseAndSkuTests.cs`.
+  - Added `Phase176ConcurrencyTimingAndSecurityTests.cs` (10-pair SKU race, 10-round competing ticket reservation race, early-issue pending-cost + partial-use/release snapshot immutability, Manager/Technician RBAC/privacy).
+  - Executed Stage D four-product (`SV009`–`SV012`), two-vendor (`Vendor A`, `Vendor B`, `50` units / `₹11,700`) Chromium E2E with actual Technician login (`1 + 1` confirm-use, `SV009` closing `23` @ `₹168.00` = `₹3,864.00`, total physical closing inventory `₹11,364.00`, `1250 WIP = 0.00`, `5100 COGS = 336.00`, `0` unbalanced journals, `0` console errors, `0` HTTP `500`s, `0` overflow across `1440×900`, `768×1024`, `390×844`, `320×640`).
+  - Authored and validated (`ON_ERROR_STOP=1`) `docs/implementation-prompts/17.6-combined-inventory-purchase-billing-verification.sql` along with `17.4` and `17.5` SQL packs.
+- **Verification Results:**
+  - Backend: `dotnet build "Cycle App.sln"` (`0` warnings/errors) + `dotnet test "Cycle App.sln"` **144 / 144 passed**.
+  - Frontend: `npx tsc --noEmit` + `npm run build` (`0` errors) + `NODE_OPTIONS="--no-experimental-webstorage" npm test -- --watch=false` **23 / 23 files, 117 / 117 passed**.
+- **Deliverables & Gate Status:**
+  - Report: `docs/implementation-prompts/17.6-combined-inventory-purchase-billing-verification-and-production-migration-readiness-report.md`
+  - SQL: `docs/implementation-prompts/17.6-combined-inventory-purchase-billing-verification.sql`
+  - Updated: `docs/release/15-production-migration-and-release-runbook.md`, `docs/implementation-prompts/16-client-requirements-traceability.md`, `docs/implementation-prompts/16-phase16-policy-decision-and-role-matrix.md`.
+  - **STOPPED AT GATE 1 (LOCAL CERTIFICATION PASS / PRODUCTION NOT EXECUTED).** Zero Neon/production access, zero production migrations, zero Git commits/pushes/deployments, zero real SMS/WhatsApp/email delivery. Customer login and external OTP providers remain postponed.
+  - **Next Recommended Action:** Review pending decisions (`PD-17.6-01..03`) and authorize **Gate 2** (read-only Neon preflight using `17.6-combined-inventory-purchase-billing-verification.sql` Section A) when ready.
+
+
+---
+
+### Execution Log — Phase 17.6 Gate 2: Read-Only Neon Target Verification & Legacy Data Assessment (2026-12-20)
+
+- **Actual Work Completed:**
+  - Verified exact Neon target identity (`cool-waterfall-29086461` / `br-crimson-heart-bd1eo6we` / `ep-dark-wildflower-bdnohf8y` / `cycle-maintenance`, PG `16.16`) and executed read-only (`default_transaction_read_only=on`) schema, checksum, SKU/HSN, and transaction integrity assessment.
+  - Confirmed `57` base tables, `10` `schemaversions` (10/10 SHA-256 matched), `18` system accounts, `3` roles (`Admin`, `Manager`, `Technician`), `0` normalized SKU collisions, `1` legacy product missing SKU (`Test Brake Pad`, `0` refs, HSN `8714`), `0` purchases/inventory/invoices/journals, and `1` active ticket (`Assigned`, `0` `TicketParts`).
+  - Recorded confirmed policy `PD-17.6-01` (Admin-only product creation with manual SKU/HSN; Manager not permitted) and pending accountant approval `PD-17.6-02` (Account `1250`).
+  - Added and executed `AnonymousSupplierAccounting_FailedBatchPostRollback_AndConcurrentBatchPostRace` in `Phase176ConcurrencyTimingAndSecurityTests.cs` on isolated PG16 (`5436`), verifying anonymous-supplier balanced journals (`400/400`), failed batch-post atomic rollback, and concurrent batch/single post duplicate prevention.
+- **Verification Results:**
+  - Full `.NET` suite (`dotnet test "Cycle App.sln"`): **145 / 145 passed**.
+- **Deliverables & Gate Status:**
+  - Report: `docs/implementation-prompts/17.6-gate-2-production-read-only-preflight-report.md`
+  - Updated: `15-production-migration-and-release-runbook.md`, `16-phase16-policy-decision-and-role-matrix.md`, `16-client-requirements-traceability.md`.
+  - **STOPPED AFTER GATE 2.** Zero production writes, zero production migrations, zero production backup/restore, zero Git commits/pushes/deployments, zero real SMS/WhatsApp/email delivery. Customer login and external OTP providers remain postponed.
+  - **Next Recommended Action:** Obtain accountant approval for `PD-17.6-02` (Account `1250`) and issue explicit Gate 3 authorization for fresh production `pg_dump` and isolated PG16 restore/rehearsal.
+
+
+---
+
+### Execution Log — Phase 17.6 Gate 3: Production Backup, Isolated Restoration & Migration Rehearsal (2026-12-20)
+
+- **Actual Work Completed:**
+  - Re-verified Neon production target identity (`cool-waterfall-29086461` / `br-crimson-heart-bd1eo6we` / `ep-dark-wildflower-bdnohf8y` / `cycle-maintenance`), schema counts (`57|10|18`), 10/10 `schemaversions` checksums, and business counts (`5|2|2|6|1|1|5`).
+  - Created secure custom-format backup `~/.config/cycle-maintenance-local/backups/p176_prod_gate3_20261220.dump` (`358,267` bytes, `631` items, `65s`, `chmod 600`, SHA-256 `3631319e2e78616d5e2e10723c629981556ffd127256b43ab252a12247a915ac`).
+  - Restored cleanly (`--exit-on-error --no-owner --no-acl`, `1s`) into disposable PG16 `cycle_gate3_clone` (`57|10|18`) and rehearsed `20261220_01` (`60|11|19`) → `20261220_02` (`60|12|19`), verifying business data preservation (`5|2|2|6|1|1|5`), `Test Brake Pad | <NULL> | 8714` compatibility, and `17.6-combined-inventory-purchase-billing-verification.sql` (`ON_ERROR_STOP=1`).
+  - Kept `PD-17.6-02` (Account `1250`) **PENDING ACCOUNTANT APPROVAL**.
+- **Deliverables & Gate Status:**
+  - Report: `docs/implementation-prompts/17.6-gate-3-backup-restore-and-migration-rehearsal-report.md`
+  - Updated: `docs/release/15-production-migration-and-release-runbook.md`
+  - **STOPPED BEFORE PRODUCTION MIGRATION.** Zero production DDL/DML, zero production migrations, zero Git commits/pushes/deployments, zero real SMS/WhatsApp/email delivery. Customer login and external OTP providers remain postponed.
+  - **Next Recommended Action:** Obtain accountant approval for `PD-17.6-02` (Account `1250`), schedule maintenance window + writer quiescence + fresh backup, and issue explicit **Gate 4** approval for `20261220_01` and `20261220_02`.
+
+
+---
+
+### Final Decision Record — Phase 17.6 Gate 3 & Gate 4 Hold (2026-12-20)
+
+- **`PD-17.6-01`:** Admin-only product creation and SKU/HSN assignment — **CONFIRMED**.
+- **`PD-17.6-02`:** Account `1250 Workshop Job Cost / WIP Clearing` — **PENDING ACCOUNTANT APPROVAL**.
+- **Gate 3 Technical Backup, Restoration & Migration Rehearsal:** **PASS**.
+- **Gate 4 Production Migration:** **ON HOLD** (waiting for accountant approval of `PD-17.6-02` and explicit Gate 4 approval).
+- **Preserved Pending Migrations:** `20261220_01_R631_TicketPartsReservationConsumption.sql` (`33b847242faaee6a1a0ae358ea019546f9e0c0fd45e32f53cb237a5a481230af`) and `20261220_02_R631_ProductCodesHsnOptionalSuppliersIncomingBatches.sql` (`39b6121c344f3804ecee29b06f2b0029c89d229073ec573a8de0badbb7afab59`).
+- **Safety Boundaries:** Zero Neon/production access, zero migrations executed, zero Git commits/pushes/deployments, zero real SMS/WhatsApp/email delivery. Customer login, SMS OTP, and WhatsApp integration remain postponed.
+
+
+---
+
+### Execution Log — Phase 17.6 Gate 4: Authorized Production Migration (2026-12-22)
+
+- **Actual Work Completed:**
+  - Confirmed maintenance window & writer quiescence (`0` active sessions in `pg_stat_activity`).
+  - Captured fresh quiesced backup `~/.config/cycle-maintenance-local/backups/p176_prod_gate4_fresh_20261222.dump` (`358,267` bytes, `631` items, `66s`, SHA-256 `6aa748ef42e3d9f0077ba4ec8b60931e0a61392688d8577120c6cc8866ba0a94`), restored locally (`0s`), and rehearsed `20261220_01` → `20261220_02` (`57|10|18` → `60|11|19` → `60|12|19`).
+  - Executed `20261220_01_R631_TicketPartsReservationConsumption.sql` (`33b84724...`, `11s`) → `60|11|19` and `20261220_02_R631_ProductCodesHsnOptionalSuppliersIncomingBatches.sql` (`39b6121c...`, `6s`) → `60|12|19` on Neon production (`cool-waterfall-29086461` / `br-crimson-heart-bd1eo6we` / `ep-dark-wildflower-bdnohf8y` / `cycle-maintenance`).
+  - Verified 12/12 `schemaversions` checksums, Account `1250` (`Workshop Job Cost / WIP Clearing`), all new tables/indexes/columns, `5|2|2|6|1|1|5` business row preservation (`Test Brake Pad` preserved without fabricated SKU), and `17.6-combined-inventory-purchase-billing-verification.sql` (`ON_ERROR_STOP=1`).
+- **Policy Decisions Recorded:** `PD-17.6-01` **CONFIRMED**; `PD-17.6-02` (Method A, Account `1250`) **APPROVED BY USER** *(independent accountant review has not been completed)*.
+- **Deliverables & Gate Status:**
+  - Report: `docs/implementation-prompts/17.6-gate-4-production-migration-execution-report.md`
+  - Updated: `15-production-migration-and-release-runbook.md`, `16-phase16-policy-decision-and-role-matrix.md`, `16-client-requirements-traceability.md`.
+  - **STOPPED AFTER GATE 4.** Zero unrelated writes, zero rollbacks, zero Git commits/pushes, zero application deployments, zero real SMS/WhatsApp/email delivery. Customer login and external OTP providers remain postponed.
+  - **Next Recommended Action:** Authorize **Gate 5** (Phase 17.4–17.6 application cutover & read-only live verification) while keeping incompatible old backend writers stopped.
+
+
+---
+
+### Execution Log — Phase 17.6 Gate 5: Final Verification & Staff Roadmap Closure (2026-12-22)
+
+- **Actual Work Completed:**
+  - Verified latest `.NET 10` (`dotnet build` `0` warnings/errors, `dotnet test` **145 / 145 passed**) and Angular (`npx tsc --noEmit` `0` errors, Vitest **23 / 23 files, 117 / 117 passed**, `npm run build` clean) implementations on isolated disposable PG16 (`5436`).
+  - Executed strictly read-only compatibility verification (`default_transaction_read_only=on`) against migrated Neon production (`cycle-maintenance`): `60` base tables, `12` `schemaversions`, `19` protected system accounts, `5|2|2|6|1|1|5` business records preserved, and `17.6-combined-inventory-purchase-billing-verification.sql` (`ON_ERROR_STOP=1`).
+  - Assessed `Program.cs` (`DisabledCustomerOtpSender` fail-closed at line `53`; `ServiceReminderHostedService` unconditional at line `56`) and marked live loopback HTTP checks against Neon as **BLOCKED / NOT RUN** per Gate 5 safety rules.
+  - Delivered `17.6-final-staff-application-manual-acceptance-checklist.md` (`U01`–`U26`, `Pending`) and `17.6-gate-5-final-application-verification-and-roadmap-closure-report.md`.
+- **Roadmap Status:** **APPROVED STAFF APPLICATION DEVELOPMENT ROADMAP CLOSED (LOCAL CERTIFICATION PASS / HOSTED DEPLOYMENT & USER ACCEPTANCE PENDING).**
+- **Safety Boundaries:** Zero production test transactions, zero additional migrations, zero Git commits/pushes/deployments, zero real SMS/WhatsApp/email delivery. Customer login, SMS OTP, and WhatsApp integration remain postponed.
+- **Next Recommended Action:** User executes `17.6-final-staff-application-manual-acceptance-checklist.md` on isolated `cycle_maintenance_test`, then authorizes Phase 17.4–17.6 application deployment/cutover when ready.
+
+
+---
+
+### Execution Log — Purchase, Parts Catalogue, Inventory & Misc Parts Inline Simplification Verification (2026-12-22)
+
+- **Actual Work Completed:**
+  - Inspected and verified the inline product creation and purchase integration across `purchases-list.component.ts`, `purchase.service.ts`, `parts.service.ts`, `misc.service.ts`, `service-form.component.ts`, and backend `POST /api/parts`, `GET /api/misc/parts`, `POST /api/purchases`, `POST /api/purchases/{id}/post`.
+  - Simplified `purchases-list.component.ts` inline `+ New Product` modal by adding **Received Qty (`#inline-prod-qty`)** alongside mandatory SKU, HSN, product name, purchase price, manual selling price, and Sales/Purchase GST, plus auto-appending a new line when `+ New Product` is clicked on an already-populated line.
+  - Updated `purchase.service.ts` `invalidateAfterMutation` to also invalidate `parts:list` and `misc:parts` alongside `purchases:list`, `inventory:list`, `inventory:detail`, and `accounts:`.
+  - Updated `phase175-incoming-goods.spec.ts` to assert `quantity` binding from the inline product modal.
+- **Verification Results (Live Isolated UAT Stack `http://localhost:4288` → `5288` → `5436`):**
+  - Frontend: `npx tsc --noEmit` (`0` errors), Vitest **23 / 23 files, 117 / 117 passed**, `npm run build` clean (`dist/admin-cy`).
+  - Live Browser & DB E2E (`UAT80378`): Created `UAT Inline Gear` (`UAT80378`, HSN `8714`, Purchase `200`, Selling `350`, Qty `10`, Sales GST `12%`, Purchase GST `0%`) inline from `/purchases` and posted with optional supplier (`Not specified`). Verified automatic appearance in `/catalogue/parts`, `/inventory`, `/api/misc/parts` (no cost leakage), and `/services/new`; then purchased `UAT80378` again (`20` units @ `230`, `0%` GST) reusing the single `Products` record.
+  - Persisted DB state: `1` `Products` row (`UAT80378`), `QuantityOnHand = 30`, `AverageUnitCost = 220.0000`, `TotalInventoryValue = 6600.00`, `2` `Purchases` rows, `2` `PurchasePayments` rows, `0` unbalanced journals, `0` console errors, `0` HTTP `500`s.
+- **Safety Boundaries:** Zero Neon production access, zero production migrations, zero Git commits/pushes/deployments, zero real external message delivery. Isolated UAT environment (`4288` / `5288` / `5436`) remains running for manual testing.

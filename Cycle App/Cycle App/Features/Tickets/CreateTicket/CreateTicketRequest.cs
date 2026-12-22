@@ -32,4 +32,14 @@ public class CreateTicketRequest
     public string? UDF8 { get; set; }
     public string? UDF9 { get; set; }
     public string? UDF10 { get; set; }
+
+    public List<TicketPartLineRequest>? Parts { get; set; }
+}
+
+public class TicketPartLineRequest
+{
+    public Guid? TicketPartId { get; set; }
+    public Guid ProductId { get; set; }
+    public int Quantity { get; set; }
+    public string? Notes { get; set; }
 }

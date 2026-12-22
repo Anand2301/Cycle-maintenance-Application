@@ -1,3 +1,5 @@
+using CycleMaintenance.Services.PurchasesAndInventory;
+
 namespace Cycle_App.Features.Tickets.UpdateTicket;
 
 public class UpdateTicketResponse
@@ -18,10 +20,6 @@ public class UpdateTicketResponse
 
     public Guid? AssigneeId { get; set; }
 
-    public string ContactPhone { get; set; } = string.Empty;
-
-    public string? ContactEmail { get; set; }
-
     public string? Description { get; set; }
 
     public bool IsLocked { get; set; }
@@ -31,4 +29,6 @@ public class UpdateTicketResponse
     public DateTime UpdatedAt { get; set; }
 
     public Guid UpdatedBy { get; set; }
+
+    public List<TicketPartDto> Parts { get; set; } = [];
 }

@@ -17,7 +17,7 @@ public class GetCustomerByIdEndpoint : EndpointWithoutRequest<CustomerDetailResp
     public override void Configure()
     {
         Get("/api/customers/{id}");
-        Roles("Admin", "Employee", "Technician");
+        Roles("Admin", "Manager", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(CancellationToken ct)

@@ -17,7 +17,7 @@ public class GetCyclesEndpoint
     public override void Configure()
     {
         Get("/api/misc/cycles");
-        Roles("Admin", "Employee", "Technician");
+        Roles("Admin", "Manager", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(CancellationToken ct)

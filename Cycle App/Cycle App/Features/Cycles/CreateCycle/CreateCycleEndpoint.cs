@@ -24,7 +24,7 @@ public class CreateCycleEndpoint
     public override void Configure()
     {
         Post("/api/cycles");
-        Roles("Admin", "Employee", "Technician");
+        Roles("Admin", "Manager", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(

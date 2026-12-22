@@ -44,12 +44,13 @@ public class GetTicketsEndpoint
     public override void Configure()
     {
         Get("/api/tickets");
-        Roles("Admin", "Employee", "Technician");
+        Roles("Admin", "Manager", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(GetTicketsRequest req, CancellationToken ct)
     {
         if (!_currentUser.IsAdmin &&
+            !_currentUser.IsManager &&
             req.AssigneeId.HasValue &&
             req.AssigneeId.Value != _currentUser.UserId)
         {
@@ -108,6 +109,7 @@ public class GetTicketsEndpoint
         var parameters = new
         {
             IsAdmin = _currentUser.IsAdmin,
+            IsManager = _currentUser.IsManager,
             UserId = _currentUser.UserId,
             req.StatusId,
             req.PriorityId,
@@ -147,8 +149,6 @@ public class GetTicketsEndpoint
                 t.AssigneeId,
                 NULLIF(TRIM(CONCAT(u.FirstName, ' ', COALESCE(u.LastName, ''))), '') AS AssigneeName,
 
-                t.ContactPhone,
-                t.ContactEmail,
                 t.Description,
 
                 t.IsLocked,
@@ -182,7 +182,7 @@ public class GetTicketsEndpoint
             LEFT JOIN Users u ON t.AssigneeId = u.Id
             LEFT JOIN Users ub ON t.UpdatedBy = ub.Id
             WHERE t.DeletedAt IS NULL
-              AND (@IsAdmin = TRUE OR t.AssigneeId = @UserId)
+              AND (@IsAdmin = TRUE OR (@IsManager = TRUE AND EXISTS (SELECT 1 FROM public.UserServiceCenters usc WHERE usc.UserId = @UserId AND usc.ServiceCenterId = t.ServiceCenterId)) OR t.AssigneeId = @UserId)
               AND (@StatusId IS NULL OR t.StatusId = @StatusId)
               AND (@PriorityId IS NULL OR t.PriorityId = @PriorityId)
               AND (@ServiceCenterId IS NULL OR t.ServiceCenterId = @ServiceCenterId)
@@ -221,7 +221,7 @@ public class GetTicketsEndpoint
                 INNER JOIN CustomerProfiles c ON t.CustomerId = c.Id
                 INNER JOIN Cycles cy ON t.CycleId = cy.Id
                 WHERE t.DeletedAt IS NULL
-                  AND (@IsAdmin = TRUE OR t.AssigneeId = @UserId)
+                  AND (@IsAdmin = TRUE OR (@IsManager = TRUE AND EXISTS (SELECT 1 FROM public.UserServiceCenters usc WHERE usc.UserId = @UserId AND usc.ServiceCenterId = t.ServiceCenterId)) OR t.AssigneeId = @UserId)
                   AND (@PriorityId IS NULL OR t.PriorityId = @PriorityId)
                   AND (@ServiceCenterId IS NULL OR t.ServiceCenterId = @ServiceCenterId)
                   AND (@CustomerId IS NULL OR t.CustomerId = @CustomerId)

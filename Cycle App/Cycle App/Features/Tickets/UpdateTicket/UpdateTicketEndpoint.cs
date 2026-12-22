@@ -3,6 +3,8 @@ namespace Cycle_App.Features.Tickets.UpdateTicket;
 using Cycle_App.Common.Errors;
 using Cycle_App.Data;
 using CycleMaintenance.Services.Authentication;
+using CycleMaintenance.Services.ClientPortal;
+using CycleMaintenance.Services.PurchasesAndInventory;
 using Dapper;
 using FastEndpoints;
 
@@ -11,19 +13,25 @@ public class UpdateTicketEndpoint
 {
     private readonly IDbConnectionFactory _dbConnectionFactory;
     private readonly ICurrentUserService _currentUser;
+    private readonly ITicketPartStockService _ticketPartStock;
+    private readonly CustomerNotificationService? _notifications;
 
     public UpdateTicketEndpoint(
         IDbConnectionFactory dbConnectionFactory,
-        ICurrentUserService currentUser)
+        ICurrentUserService currentUser,
+        ITicketPartStockService ticketPartStock,
+        CustomerNotificationService? notifications = null)
     {
         _dbConnectionFactory = dbConnectionFactory;
         _currentUser = currentUser;
+        _ticketPartStock = ticketPartStock;
+        _notifications = notifications;
     }
 
     public override void Configure()
     {
         Put("/api/tickets/{TicketId}");
-        Roles("Admin", "Employee", "Technician");
+        Roles("Admin", "Manager", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(
@@ -135,20 +143,37 @@ public class UpdateTicketEndpoint
 
                 if (!_currentUser.IsAdmin)
                 {
-                    if (lockedTicket.AssigneeId != _currentUser.UserId)
+                    if (_currentUser.IsManager)
                     {
-                        await transaction.RollbackAsync(ct);
-                        await this.SendErrorAsync(
-                            StatusCodes.Status403Forbidden,
-                            ErrorCodes.Forbidden,
-                            "You do not have permission to modify this ticket.",
-                            ct: ct);
-                        return;
+                        var inCenter = await WorkshopScopeHelper.UserHasServiceCenterAsync(
+                            connection, transaction, _currentUser.UserId, lockedTicket.ServiceCenterId, ct);
+                        if (!inCenter)
+                        {
+                            await transaction.RollbackAsync(ct);
+                            await this.SendErrorAsync(
+                                StatusCodes.Status403Forbidden,
+                                ErrorCodes.Forbidden,
+                                "You do not have permission to modify tickets outside your service center.",
+                                ct: ct);
+                            return;
+                        }
                     }
-
-                    if (requestedAssigneeId.HasValue && requestedAssigneeId.Value != _currentUser.UserId)
+                    else
                     {
-                        await transaction.RollbackAsync(ct);
+                        if (lockedTicket.AssigneeId != _currentUser.UserId)
+                        {
+                            await transaction.RollbackAsync(ct);
+                            await this.SendErrorAsync(
+                                StatusCodes.Status403Forbidden,
+                                ErrorCodes.Forbidden,
+                                "You do not have permission to modify this ticket.",
+                                ct: ct);
+                            return;
+                        }
+
+                        if (requestedAssigneeId.HasValue && requestedAssigneeId.Value != _currentUser.UserId)
+                        {
+                            await transaction.RollbackAsync(ct);
                         await this.SendErrorAsync(
                             StatusCodes.Status403Forbidden,
                             ErrorCodes.Forbidden,
@@ -158,6 +183,7 @@ public class UpdateTicketEndpoint
                             "Admin role is required to reassign tickets.",
                             ct);
                         return;
+                        }
                     }
                 }
 
@@ -295,8 +321,6 @@ public class UpdateTicketEndpoint
                         StatusId = @StatusId,
                         PriorityId = COALESCE(@PriorityId, PriorityId),
                         AssigneeId = @AssigneeId,
-                        ContactPhone = COALESCE(@ContactPhone, ContactPhone),
-                        ContactEmail = COALESCE(@ContactEmail, ContactEmail),
                         Description = COALESCE(@Description, Description),
                         UpdatedAt = NOW(),
                         UDF1 = COALESCE(@UDF1, UDF1),
@@ -321,8 +345,6 @@ public class UpdateTicketEndpoint
                         StatusId,
                         PriorityId,
                         AssigneeId,
-                        ContactPhone,
-                        ContactEmail,
                         Description,
                         IsLocked,
                         CreatedAt,
@@ -339,8 +361,6 @@ public class UpdateTicketEndpoint
                             StatusId = targetStatusId,
                             PriorityId = req.PriorityId.HasValue && req.PriorityId.Value != Guid.Empty ? req.PriorityId : null,
                             AssigneeId = effectiveAssigneeId,
-                            ContactPhone = string.IsNullOrWhiteSpace(req.ContactPhone) ? null : req.ContactPhone.Trim(),
-                            ContactEmail = string.IsNullOrWhiteSpace(req.ContactEmail) ? null : req.ContactEmail.Trim(),
                             req.Description,
                             req.UDF1,
                             req.UDF2,
@@ -357,8 +377,49 @@ public class UpdateTicketEndpoint
                         transaction: transaction,
                         cancellationToken: ct));
 
+                if (req.Parts is not null)
+                {
+                    var planned = req.Parts
+                        .Select(p => new PlannedTicketPartInput(p.TicketPartId, p.ProductId, p.Quantity, p.Notes))
+                        .ToList();
+                    updated.Parts = (await _ticketPartStock.SyncPlannedPartsAsync(
+                        connection, transaction, updated.Id, updated.ServiceCenterId, planned, _currentUser.UserId, ct)).ToList();
+                }
+                else
+                {
+                    updated.Parts = (await _ticketPartStock.GetTicketPartsAsync(connection, updated.Id, ct, transaction)).ToList();
+                }
+
+                if (_notifications is not null && targetStatusId != lockedTicket.StatusId)
+                {
+                    var statusName = await connection.QuerySingleOrDefaultAsync<string>(
+                        new CommandDefinition("SELECT Name FROM public.Statuses WHERE Id = @Id;", new { Id = targetStatusId }, transaction: transaction, cancellationToken: ct));
+                    if (!string.IsNullOrWhiteSpace(statusName))
+                    {
+                        await _notifications.EnqueueTicketStatusNotificationAsync(connection, transaction, updated.Id, statusName, ct);
+                    }
+                }
+
                 await transaction.CommitAsync(ct);
                 await Send.OkAsync(updated, ct);
+                return;
+            }
+            catch (InsufficientStockException ex)
+            {
+                await transaction.RollbackAsync(ct);
+                await this.SendErrorAsync(StatusCodes.Status409Conflict, ErrorCodes.Conflict, ex.Message, "parts", ErrorCodes.Conflict, ex.Message, ct);
+                return;
+            }
+            catch (TicketPartConflictException ex)
+            {
+                await transaction.RollbackAsync(ct);
+                await this.SendErrorAsync(StatusCodes.Status409Conflict, ErrorCodes.Conflict, ex.Message, "parts", ErrorCodes.Conflict, ex.Message, ct);
+                return;
+            }
+            catch (ArgumentException ex)
+            {
+                await transaction.RollbackAsync(ct);
+                await this.SendErrorAsync(StatusCodes.Status400BadRequest, ErrorCodes.ValidationError, ex.Message, "parts", ErrorCodes.ValidationError, ex.Message, ct);
                 return;
             }
             catch

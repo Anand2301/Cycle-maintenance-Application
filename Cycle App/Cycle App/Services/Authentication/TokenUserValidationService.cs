@@ -47,6 +47,50 @@ public sealed class TokenUserValidationService : ITokenUserValidationService
         {
             await using var connection = await _dbConnectionFactory.CreateOpenConnectionAsync(ct);
 
+            var tokenScope = principal.FindFirst("token_scope")?.Value;
+            var aud = principal.FindFirst(JwtRegisteredClaimNames.Aud)?.Value ?? string.Empty;
+
+            if (string.Equals(tokenScope, "customer", StringComparison.Ordinal))
+            {
+                if (!aud.EndsWith(":customer", StringComparison.Ordinal))
+                {
+                    return new TokenValidationCheckResult(TokenValidationOutcome.Unauthorized, "Invalid customer token audience.");
+                }
+
+                var jwtCustomerRoles = principal.FindAll(ClaimTypes.Role).Select(c => c.Value.Trim()).ToList();
+                if (jwtCustomerRoles.Count != 1 || !string.Equals(jwtCustomerRoles[0], "Customer", StringComparison.OrdinalIgnoreCase))
+                {
+                    return new TokenValidationCheckResult(TokenValidationOutcome.Unauthorized, "Customer token cannot carry staff roles.");
+                }
+
+                const string custSql = """
+                    SELECT IsActive, DeletedAt, TokenVersion
+                    FROM CustomerProfiles
+                    WHERE Id = @CustomerId;
+                    """;
+                var custState = await connection.QuerySingleOrDefaultAsync<UserAuthStateRow>(
+                    new CommandDefinition(custSql, new { CustomerId = userId }, cancellationToken: ct));
+
+                if (custState is null || !custState.IsActive || custState.DeletedAt.HasValue)
+                {
+                    return new TokenValidationCheckResult(TokenValidationOutcome.Unauthorized, "Customer profile is inactive, deleted, or missing.");
+                }
+
+                var custVerClaim = principal.FindFirst("ver")?.Value;
+                if (!int.TryParse(custVerClaim, NumberStyles.None, CultureInfo.InvariantCulture, out var custVer) ||
+                    custVer < 1 || custVer != custState.TokenVersion)
+                {
+                    return new TokenValidationCheckResult(TokenValidationOutcome.Unauthorized, "Customer session has been revoked or expired.");
+                }
+
+                return new TokenValidationCheckResult(TokenValidationOutcome.Valid);
+            }
+
+            if (aud.EndsWith(":customer", StringComparison.Ordinal))
+            {
+                return new TokenValidationCheckResult(TokenValidationOutcome.Unauthorized, "Customer audience token cannot be used for staff authentication.");
+            }
+
             const string userSql = """
                 SELECT IsActive, DeletedAt, TokenVersion
                 FROM Users

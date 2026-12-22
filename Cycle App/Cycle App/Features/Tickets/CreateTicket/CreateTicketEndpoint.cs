@@ -1,6 +1,7 @@
 using Cycle_App.Common.Errors;
 using Cycle_App.Data;
 using CycleMaintenance.Services.Authentication;
+using CycleMaintenance.Services.PurchasesAndInventory;
 using Dapper;
 using FastEndpoints;
 
@@ -11,19 +12,22 @@ public class CreateTicketEndpoint
 {
     private readonly IDbConnectionFactory _dbConnectionFactory;
     private readonly ICurrentUserService _currentUser;
+    private readonly ITicketPartStockService _ticketPartStock;
 
     public CreateTicketEndpoint(
         IDbConnectionFactory dbConnectionFactory,
-        ICurrentUserService currentUser)
+        ICurrentUserService currentUser,
+        ITicketPartStockService ticketPartStock)
     {
         _dbConnectionFactory = dbConnectionFactory;
         _currentUser = currentUser;
+        _ticketPartStock = ticketPartStock;
     }
 
     public override void Configure()
     {
         Post("/api/tickets");
-        Roles("Admin", "Employee", "Technician");
+        Roles("Admin", "Manager", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(
@@ -31,6 +35,7 @@ public class CreateTicketEndpoint
         CancellationToken ct)
     {
         if (!_currentUser.IsAdmin &&
+            !_currentUser.IsManager &&
             req.AssigneeId.HasValue &&
             req.AssigneeId.Value != Guid.Empty &&
             req.AssigneeId.Value != _currentUser.UserId)
@@ -373,8 +378,27 @@ public class CreateTicketEndpoint
                     transaction: transaction,
                     cancellationToken: ct));
 
+            if (req.Parts is { Count: > 0 })
+            {
+                var planned = req.Parts
+                    .Select(p => new PlannedTicketPartInput(p.TicketPartId, p.ProductId, p.Quantity, p.Notes))
+                    .ToList();
+                ticket.Parts = (await _ticketPartStock.SyncPlannedPartsAsync(
+                    connection, transaction, ticket.Id, ticket.ServiceCenterId, planned, _currentUser.UserId, ct)).ToList();
+            }
+
             await transaction.CommitAsync(ct);
             await Send.OkAsync(ticket, ct);
+        }
+        catch (InsufficientStockException ex)
+        {
+            await transaction.RollbackAsync(ct);
+            await this.SendErrorAsync(StatusCodes.Status409Conflict, ErrorCodes.Conflict, ex.Message, "parts", ErrorCodes.Conflict, ex.Message, ct);
+        }
+        catch (ArgumentException ex)
+        {
+            await transaction.RollbackAsync(ct);
+            await this.SendErrorAsync(StatusCodes.Status400BadRequest, ErrorCodes.ValidationError, ex.Message, "parts", ErrorCodes.ValidationError, ex.Message, ct);
         }
         catch
         {

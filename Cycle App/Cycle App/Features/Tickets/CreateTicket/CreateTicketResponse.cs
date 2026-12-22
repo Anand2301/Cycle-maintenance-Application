@@ -1,3 +1,5 @@
+using CycleMaintenance.Services.PurchasesAndInventory;
+
 namespace Cycle_App.Features.Tickets.CreateTicket;
 
 public class CreateTicketResponse
@@ -29,4 +31,6 @@ public class CreateTicketResponse
     public DateTime CreatedAt { get; set; }
 
     public Guid CreatedBy { get; set; }
+
+    public List<TicketPartDto> Parts { get; set; } = [];
 }

@@ -54,9 +54,15 @@ public class CurrentUserService : ICurrentUserService
     public bool IsAdmin =>
         Roles.Any(r => string.Equals(r, "Admin", StringComparison.OrdinalIgnoreCase));
 
+    public bool IsManager =>
+        Roles.Any(r => string.Equals(r, "Manager", StringComparison.OrdinalIgnoreCase));
+
     // Existing DB role 'Employee' represents the Service Technician role.
     public bool IsTechnician =>
         Roles.Any(r =>
             string.Equals(r, "Employee", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(r, "Technician", StringComparison.OrdinalIgnoreCase));
+
+    public bool IsPureTechnician =>
+        Roles.Any(r => string.Equals(r, "Technician", StringComparison.OrdinalIgnoreCase));
 }

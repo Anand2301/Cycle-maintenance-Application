@@ -72,7 +72,7 @@ public class UpdateCustomerEndpoint : Endpoint<UpdateCustomerRequest, CustomerDe
     public override void Configure()
     {
         Put("/api/customers/{id}");
-        Roles("Admin", "Employee", "Technician");
+        Roles("Admin", "Manager", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(UpdateCustomerRequest req, CancellationToken ct)

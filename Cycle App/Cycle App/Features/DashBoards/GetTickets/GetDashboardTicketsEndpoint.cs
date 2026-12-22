@@ -23,7 +23,7 @@ public class GetDashboardTicketsEndpoint
     public override void Configure()
     {
         Get("/api/dashboard/tickets");
-        Roles("Admin", "Employee", "Technician");
+        Roles("Admin", "Manager", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(CancellationToken ct)
@@ -72,6 +72,13 @@ public class GetDashboardTicketsEndpoint
               AND (
                 @IsAdmin = TRUE
                 OR (
+                    @IsManager = TRUE
+                    AND EXISTS (
+                        SELECT 1 FROM public.UserServiceCenters usc
+                        WHERE usc.UserId = @UserId AND usc.ServiceCenterId = t.ServiceCenterId
+                    )
+                )
+                OR (
                     @IsEmployee = TRUE
                     AND t.AssigneeId = @UserId
                 )
@@ -81,10 +88,10 @@ public class GetDashboardTicketsEndpoint
             """;
 
         var isAdmin = _currentUser.IsAdmin;
-
+        var isManager = _currentUser.IsManager;
         var isEmployee = _currentUser.IsTechnician;
 
-        if (!isAdmin && !isEmployee)
+        if (!isAdmin && !isManager && !isEmployee)
         {
             await this.SendErrorAsync(
                 StatusCodes.Status403Forbidden,
@@ -100,6 +107,7 @@ public class GetDashboardTicketsEndpoint
                 new
                 {
                     IsAdmin = isAdmin,
+                    IsManager = isManager,
                     IsEmployee = isEmployee,
                     UserId = _currentUser.UserId
                 },

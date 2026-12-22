@@ -19,7 +19,7 @@ public class CreateCustomerEndpoint
     public override void Configure()
     {
         Post("/api/customers");
-        Roles("Admin", "Employee", "Technician");
+        Roles("Admin", "Manager", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(

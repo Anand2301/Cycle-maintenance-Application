@@ -26,15 +26,16 @@ public class GetDashboardSummaryEndpoint
     public override void Configure()
     {
         Get("/api/dashboard/summary");
-        Roles("Admin", "Employee", "Technician");
+        Roles("Admin", "Manager", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(Request req, CancellationToken ct)
     {
         var isAdmin = _currentUser.IsAdmin;
+        var isManager = _currentUser.IsManager;
         var isTechnician = _currentUser.IsTechnician;
 
-        if (!isAdmin && !isTechnician)
+        if (!isAdmin && !isManager && !isTechnician)
         {
             await this.SendErrorAsync(
                 StatusCodes.Status403Forbidden,
@@ -78,12 +79,13 @@ public class GetDashboardSummaryEndpoint
             FROM Tickets t
             LEFT JOIN Statuses s ON t.StatusId = s.Id
             WHERE t.DeletedAt IS NULL
-              AND (@IsAdmin = TRUE OR t.AssigneeId = @UserId);
+              AND (@IsAdmin = TRUE OR (@IsManager = TRUE AND EXISTS (SELECT 1 FROM public.UserServiceCenters usc WHERE usc.UserId = @UserId AND usc.ServiceCenterId = t.ServiceCenterId)) OR t.AssigneeId = @UserId);
             """;
 
         var scopeParams = new
         {
             IsAdmin = isAdmin,
+            IsManager = isManager,
             UserId = _currentUser.UserId,
             StartUtc = startUtc,
             EndUtc = endUtc
@@ -94,7 +96,7 @@ public class GetDashboardSummaryEndpoint
 
         var totalCustomers = 0;
         var totalCycles = 0;
-        if (isAdmin)
+        if (isAdmin || isManager)
         {
             const string fleetSql = """
                 SELECT
@@ -113,7 +115,7 @@ public class GetDashboardSummaryEndpoint
                 COUNT(*)::int AS Count
             FROM Tickets t
             WHERE t.DeletedAt IS NULL
-              AND (@IsAdmin = TRUE OR t.AssigneeId = @UserId)
+              AND (@IsAdmin = TRUE OR (@IsManager = TRUE AND EXISTS (SELECT 1 FROM public.UserServiceCenters usc WHERE usc.UserId = @UserId AND usc.ServiceCenterId = t.ServiceCenterId)) OR t.AssigneeId = @UserId)
               AND t.CreatedAt >= @StartUtc
               AND t.CreatedAt < @EndUtc
             GROUP BY 1;
@@ -125,7 +127,7 @@ public class GetDashboardSummaryEndpoint
                 COUNT(*)::int AS Count
             FROM Tickets t
             WHERE t.DeletedAt IS NULL
-              AND (@IsAdmin = TRUE OR t.AssigneeId = @UserId)
+              AND (@IsAdmin = TRUE OR (@IsManager = TRUE AND EXISTS (SELECT 1 FROM public.UserServiceCenters usc WHERE usc.UserId = @UserId AND usc.ServiceCenterId = t.ServiceCenterId)) OR t.AssigneeId = @UserId)
               AND t.CompletedAt IS NOT NULL
               AND t.CompletedAt >= @StartUtc
               AND t.CompletedAt < @EndUtc

@@ -1,6 +1,8 @@
 using Cycle_App.Common.Errors;
 using Cycle_App.Data;
 using CycleMaintenance.Services.Authentication;
+using CycleMaintenance.Services.ClientPortal;
+using CycleMaintenance.Services.PurchasesAndInventory;
 using Dapper;
 using FastEndpoints;
 using FluentValidation;
@@ -39,13 +41,19 @@ public class CancelTicketEndpoint : Endpoint<CancelTicketRequest, CancelTicketRe
 {
     private readonly IDbConnectionFactory _dbConnectionFactory;
     private readonly ICurrentUserService _currentUser;
+    private readonly ITicketPartStockService _ticketPartStock;
+    private readonly CustomerNotificationService? _notifications;
 
     public CancelTicketEndpoint(
         IDbConnectionFactory dbConnectionFactory,
-        ICurrentUserService currentUser)
+        ICurrentUserService currentUser,
+        ITicketPartStockService ticketPartStock,
+        CustomerNotificationService? notifications = null)
     {
         _dbConnectionFactory = dbConnectionFactory;
         _currentUser = currentUser;
+        _ticketPartStock = ticketPartStock;
+        _notifications = notifications;
     }
 
     public override void Configure()
@@ -138,6 +146,15 @@ public class CancelTicketEndpoint : Endpoint<CancelTicketRequest, CancelTicketRe
                 return;
             }
 
+            await _ticketPartStock.ReleaseAllUnusedOnTerminalAsync(
+                connection,
+                transaction,
+                ticketId,
+                "ReleasedOnCancel",
+                _currentUser.UserId,
+                "Automatically released unused reserved parts on ticket cancellation",
+                ct);
+
             const string cancelSql = """
                 UPDATE Tickets
                 SET
@@ -169,6 +186,11 @@ public class CancelTicketEndpoint : Endpoint<CancelTicketRequest, CancelTicketRe
                     },
                     transaction: transaction,
                     cancellationToken: ct));
+
+            if (_notifications is not null)
+            {
+                await _notifications.EnqueueTicketStatusNotificationAsync(connection, transaction, ticketId, cancelledStatus.Name, ct);
+            }
 
             await transaction.CommitAsync(ct);
             await Send.OkAsync(result, ct);

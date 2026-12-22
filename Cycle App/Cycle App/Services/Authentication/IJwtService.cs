@@ -8,4 +8,9 @@ public interface IJwtService
         string firstName,
         IEnumerable<string> roles,
         int tokenVersion = 1);
+
+    string GenerateCustomerToken(
+        Guid customerId,
+        string customerName,
+        int tokenVersion = 1);
 }

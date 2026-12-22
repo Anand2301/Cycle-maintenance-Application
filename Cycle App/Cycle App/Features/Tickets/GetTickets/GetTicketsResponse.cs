@@ -32,10 +32,6 @@ public class GetTicketResponse
 
     public string? AssigneeName { get; set; }
 
-    public string ContactPhone { get; set; } = string.Empty;
-
-    public string? ContactEmail { get; set; }
-
     public string? Description { get; set; }
 
     public bool IsLocked { get; set; }

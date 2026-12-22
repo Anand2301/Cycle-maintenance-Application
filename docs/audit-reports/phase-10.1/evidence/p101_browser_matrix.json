@@ -1,0 +1,136 @@
+{
+  "adminLandingPath": "/",
+  "resizeGetCountParts": 0,
+  "resizeGetCountServices": 0,
+  "dialogBounds": {
+    "dialogFitsWidth": true,
+    "footerReachable": true
+  },
+  "toastBounds": {
+    "visible": true,
+    "fitsWidth": true
+  },
+  "matrix": {
+    "parts": {
+      "320x568": {
+        "overflowX": false,
+        "scrollWidth": 320,
+        "innerWidth": 320,
+        "hasTable": false,
+        "hasCards": true,
+        "singleActiveLayout": true,
+        "topbarClipped": true,
+        "topbarVisibleControls": 5
+      },
+      "360x800": {
+        "overflowX": false,
+        "scrollWidth": 360,
+        "innerWidth": 360,
+        "hasTable": false,
+        "hasCards": true,
+        "singleActiveLayout": true,
+        "topbarClipped": false,
+        "topbarVisibleControls": 5
+      },
+      "390x844": {
+        "overflowX": false,
+        "scrollWidth": 390,
+        "innerWidth": 390,
+        "hasTable": false,
+        "hasCards": true,
+        "singleActiveLayout": true,
+        "topbarClipped": false,
+        "topbarVisibleControls": 5
+      },
+      "768x1024": {
+        "overflowX": false,
+        "scrollWidth": 768,
+        "innerWidth": 768,
+        "hasTable": true,
+        "hasCards": false,
+        "singleActiveLayout": true,
+        "topbarClipped": false,
+        "topbarVisibleControls": 5
+      },
+      "1024x768": {
+        "overflowX": false,
+        "scrollWidth": 1024,
+        "innerWidth": 1024,
+        "hasTable": true,
+        "hasCards": false,
+        "singleActiveLayout": true,
+        "topbarClipped": false,
+        "topbarVisibleControls": 3
+      },
+      "1440x900": {
+        "overflowX": false,
+        "scrollWidth": 1440,
+        "innerWidth": 1440,
+        "hasTable": true,
+        "hasCards": false,
+        "singleActiveLayout": true,
+        "topbarClipped": false,
+        "topbarVisibleControls": 3
+      }
+    },
+    "services": {
+      "320x568": {
+        "overflowX": false,
+        "scrollWidth": 320,
+        "innerWidth": 320,
+        "hasTable": false,
+        "hasCards": true,
+        "singleActiveLayout": true
+      },
+      "360x800": {
+        "overflowX": false,
+        "scrollWidth": 360,
+        "innerWidth": 360,
+        "hasTable": false,
+        "hasCards": true,
+        "singleActiveLayout": true
+      },
+      "390x844": {
+        "overflowX": false,
+        "scrollWidth": 390,
+        "innerWidth": 390,
+        "hasTable": false,
+        "hasCards": true,
+        "singleActiveLayout": true
+      },
+      "768x1024": {
+        "overflowX": false,
+        "scrollWidth": 768,
+        "innerWidth": 768,
+        "hasTable": true,
+        "hasCards": false,
+        "singleActiveLayout": true
+      },
+      "1024x768": {
+        "overflowX": false,
+        "scrollWidth": 1024,
+        "innerWidth": 1024,
+        "hasTable": true,
+        "hasCards": false,
+        "singleActiveLayout": true
+      },
+      "1440x900": {
+        "overflowX": false,
+        "scrollWidth": 1440,
+        "innerWidth": 1440,
+        "hasTable": true,
+        "hasCards": false,
+        "singleActiveLayout": true
+      }
+    }
+  },
+  "technician": {
+    "techLandingPath": "/services",
+    "techMenuHasCatalogue": false,
+    "techAfterBlocked": "/services",
+    "techAdminApiCalls": [],
+    "miscServicesCalled": true
+  },
+  "ng0100Count": 0,
+  "consoleErrors": []
+}

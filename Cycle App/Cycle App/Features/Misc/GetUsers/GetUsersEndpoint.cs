@@ -22,7 +22,7 @@ public class GetUsersEndpoint
     public override void Configure()
     {
         Get("/api/misc/users");
-        Roles("Admin", "Employee", "Technician");
+        Roles("Admin", "Manager", "Employee", "Technician");
     }
 
     public override async Task HandleAsync(
@@ -54,7 +54,7 @@ public class GetUsersEndpoint
         var users = await connection.QueryAsync<Response>(
             new CommandDefinition(
                 sql,
-                new { IsAdmin = _currentUser.IsAdmin },
+                new { IsAdmin = _currentUser.IsAdmin || _currentUser.IsManager },
                 cancellationToken: ct));
 
         await Send.OkAsync(

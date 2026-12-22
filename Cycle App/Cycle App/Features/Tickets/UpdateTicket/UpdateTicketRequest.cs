@@ -1,4 +1,6 @@
-﻿namespace Cycle_App.Features.Tickets.UpdateTicket
+using Cycle_App.Features.Tickets.CreateTicket;
+
+namespace Cycle_App.Features.Tickets.UpdateTicket
 {
 
     public class UpdateTicketRequest
@@ -11,10 +13,6 @@
 
         public Guid? AssigneeId { get; set; }
 
-        public string? ContactPhone { get; set; }
-
-        public string? ContactEmail { get; set; }
-
         public string? Description { get; set; }
         public string? UDF1 { get; set; }
         public string? UDF2 { get; set; }
@@ -26,5 +24,7 @@
         public string? UDF8 { get; set; }
         public string? UDF9 { get; set; }
         public string? UDF10 { get; set; }
+
+        public List<TicketPartLineRequest>? Parts { get; set; }
     }
 }
