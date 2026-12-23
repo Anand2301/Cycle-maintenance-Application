@@ -1348,3 +1348,38 @@ Include the roadmap update in the final execution report, with its exact path. D
   - Live Browser & DB E2E (`UAT80378`): Created `UAT Inline Gear` (`UAT80378`, HSN `8714`, Purchase `200`, Selling `350`, Qty `10`, Sales GST `12%`, Purchase GST `0%`) inline from `/purchases` and posted with optional supplier (`Not specified`). Verified automatic appearance in `/catalogue/parts`, `/inventory`, `/api/misc/parts` (no cost leakage), and `/services/new`; then purchased `UAT80378` again (`20` units @ `230`, `0%` GST) reusing the single `Products` record.
   - Persisted DB state: `1` `Products` row (`UAT80378`), `QuantityOnHand = 30`, `AverageUnitCost = 220.0000`, `TotalInventoryValue = 6600.00`, `2` `Purchases` rows, `2` `PurchasePayments` rows, `0` unbalanced journals, `0` console errors, `0` HTTP `500`s.
 - **Safety Boundaries:** Zero Neon production access, zero production migrations, zero Git commits/pushes/deployments, zero real external message delivery. Isolated UAT environment (`4288` / `5288` / `5436`) remains running for manual testing.
+
+
+---
+
+### Execution Log — Complete Database Analysis, Realistic Seed Data Generation & Integrity Verification (2026-12-23)
+
+- **Task Name:** Complete Database Analysis, Realistic Seed Data Generation and Integrity Verification.
+- **Approved Scope:** Isolated local PostgreSQL 16 schema analysis, deterministic 6-month synthetic seed dataset generation (`dbcreation/test-data/`), idempotency/cleanup/API verification. Zero Neon/production access, zero schema/business-logic changes, zero commits/pushes/deployments, zero real external messages.
+- **Actual Work Completed:**
+  - Analysed all `60` public base tables, `3` views, `103` triggers, `97` functions, `161` FKs, and `19` system accounts on isolated PostgreSQL 16 (`Revision_6.3.1_Final_Schema.sql` + `20261214_01`–`20261220_02`).
+  - Created complete `dbcreation/test-data/` suite (`00-README.md`, `01`–`04` analysis/matrix docs, `05-preflight-validation.sql`, `06`–`14` modular SQL scripts, `15-COMPLETE-TEST-DATA.sql`, `16-DATA-INTEGRITY-VERIFICATION.sql`, `17-TEST-DATA-CLEANUP.sql`, `18-EXPECTED-REPORT-RESULTS.md`, `19-FINAL-VERIFICATION-REPORT.md`).
+  - Seeded & verified: `8` staff (`1` Admin, `2` Managers, `5` Technicians with Tech 5 = `0` jobs), `35` services, `60` products, `10` customers, `25` bicycles, `8` suppliers, `35` posted purchases (incl. `3` anonymous), `673` closing inventory units (`₹410,048.85`), `35` appointments, `150` tickets (`120` Completed/Locked, `24` Active, `6` Cancelled), `120` Paid invoices (`₹220,149.00` net sales, `₹81,610.05` COGS, `1250 WIP = ₹0.00`), `36` expenses (`₹613,500.00`), `30` feedback, `60` in-portal notifications, `40` audit logs.
+- **Validation & API Results:**
+  - `05-preflight-validation.sql`: **PASS** (`60|12|19`).
+  - `16-DATA-INTEGRITY-VERIFICATION.sql`: **16 / 16 PASS (`0` violations)** on Run 1, Run 2 (idempotency), and post-cleanup re-apply (`17-TEST-DATA-CLEANUP.sql`).
+  - `.NET 10` API against seeded DB: `200 OK` across `/api/customers` (`10`), `/api/cycles` (`25`), `/api/parts` (`60`), `/api/services` (`35`), `/api/suppliers` (`8`), `/api/purchases` (`35`), `/api/inventory` (`51`), `/api/tickets` (`150`), `/api/invoices` (`120`), `/api/users/workload` (`8`), `/api/accounts/dashboard`, `/api/accounts/trial-balance` (`isBalanced=True`), `/api/accounts/stock-valuation` (`410048.85`).
+- **Verdict & Next Action:** **GO (LOCAL TEST DATA ONLY)** — do not run against Neon production. User may execute `05-preflight-validation.sql` + `15-COMPLETE-TEST-DATA.sql` + `16-DATA-INTEGRITY-VERIFICATION.sql` on any isolated local PostgreSQL 16 test database.
+
+
+---
+
+### Execution Log — Neon Production Demo Data Preparation, Backup & Rehearsal (2026-12-23)
+
+- **Task Name:** Neon Production Demo Data Population (Preparation, Backup, Rehearsal & Approval Gate).
+- **Confirmed Production Target:** `ep-dark-wildflower-bdnohf8y.c-8.us-east-2.aws.neon.tech` (`cycle-maintenance`, PostgreSQL `16.16`, `60` base tables, `12` `SchemaVersions`, `19` protected system accounts).
+- **Backup Created & Verified:** `/Users/shyamsv/.gemini/antigravity/backups/neon_prod_pre_demo_20261223.dump` (`383,060` bytes, `SHA-256: 061a8ff97db13f03a89d71274f93eb1e57d4f204d2a806e6b38f6df25720f63d`, `647` entries); restored cleanly into disposable local PostgreSQL 16 (`cycle_prod_rehearsal`).
+- **Deliverables Created:** `dbcreation/test-data/20-PRODUCTION-PREFLIGHT.sql`, `21-PRODUCTION-DEMO-DATA.sql` (predictable `argon2id$` hashes replaced with `!DEMO_LOCKED_NON_LOGIN_ACCOUNT!`), `22-PRODUCTION-DEMO-VERIFICATION.sql`, `23-PRODUCTION-DEMO-CLEANUP.sql`, `24-PRODUCTION-DEMO-REPORT.md`.
+- **Rehearsal Results:** `20-PRODUCTION-PREFLIGHT.sql` **PASS** (`0` collisions), `21-PRODUCTION-DEMO-DATA.sql` **PASS** (`0` errors), `22-PRODUCTION-DEMO-VERIFICATION.sql` **PASS** (existing `12` inventory units & all existing records preserved), `16-DATA-INTEGRITY-VERIFICATION.sql` **16 / 16 PASS (`0` violations)**, `23-PRODUCTION-DEMO-CLEANUP.sql` **PASS** on mutable rows (note: `19` `BEFORE DELETE` immutability triggers require `pg_restore` from backup for full post-demo removal).
+- **Production Insertion Status:** **EXECUTED & VERIFIED (2026-12-23)** following explicit user approval.
+  - **Pre-Demo Recovery Branch:** `pre-demo-20261223` (`br-falling-moon-bdapmzdu`, compute `ep-silent-bar-bd4uc6vb`, `2026-12-22T19:46:22Z`).
+  - **Execution:** Single atomic transaction (`BEGIN; ... COMMIT;`, `ON_ERROR_STOP=1`, `63.1s`) running `20-PRODUCTION-PREFLIGHT.sql` → `21-PRODUCTION-DEMO-DATA.sql` (internal `BEGIN`/`COMMIT` stripped) → `22-PRODUCTION-DEMO-VERIFICATION.sql` → strict `16-DATA-INTEGRITY-VERIFICATION.sql` assertions.
+  - **Post-Insertion Read-Only Verification:** `16 / 16 PASS (0 violations)`; Trial Balance balanced (`₹1,837,096.33` DR = CR, diff `₹0.00`); Inventory `₹419,164.35` (`₹410,048.85` demo + `₹9,115.50` / `12` units existing preserved); WIP `1250 = ₹0.00`; `ServiceCenterInvoiceSequences` (`MAIN`) = `120`; `150` demo tickets (`120` Completed, `24` Active, `6` Cancelled); `8` synthetic staff locked (`has_argon2 = f`), `5` existing staff untouched (`has_argon2 = t`).
+  - **Deployed App Check:** Frontend `https://freewheeldashboard.netlify.app/` returned `200 OK`; Backend `https://c-api-7x7e.onrender.com` `POST /api/auth/login` with locked `seed.admin@example.com` returned `401 Unauthorized` (no unhandled `500`).
+  - **Recovery Instructions:** Post-demo full removal requires restoring from Neon branch `pre-demo-20261223` (`br-falling-moon-bdapmzdu`) or `/Users/shyamsv/.gemini/antigravity/backups/neon_prod_pre_demo_20261223.dump` (`SHA-256: 061a8ff97db13f03a89d71274f93eb1e57d4f204d2a806e6b38f6df25720f63d`).
+  - **Safety Boundaries:** Zero schema changes, zero migrations, zero cleanup/restore executed, zero Git commits/pushes/deployments, zero real external messages.
