@@ -1383,3 +1383,22 @@ Include the roadmap update in the final execution report, with its exact path. D
   - **Deployed App Check:** Frontend `https://freewheeldashboard.netlify.app/` returned `200 OK`; Backend `https://c-api-7x7e.onrender.com` `POST /api/auth/login` with locked `seed.admin@example.com` returned `401 Unauthorized` (no unhandled `500`).
   - **Recovery Instructions:** Post-demo full removal requires restoring from Neon branch `pre-demo-20261223` (`br-falling-moon-bdapmzdu`) or `/Users/shyamsv/.gemini/antigravity/backups/neon_prod_pre_demo_20261223.dump` (`SHA-256: 061a8ff97db13f03a89d71274f93eb1e57d4f204d2a806e6b38f6df25720f63d`).
   - **Safety Boundaries:** Zero schema changes, zero migrations, zero cleanup/restore executed, zero Git commits/pushes/deployments, zero real external messages.
+
+
+---
+
+### Execution Log — Phase 18: Render Docker Deployment & Production Readiness (2026-12-23 IST)
+
+- **Task Name:** Phase 18 — Render Docker Deployment and Production Readiness (Local Preparation Only).
+- **Actual Work Completed:**
+  - Upgraded `Cycle App/Dockerfile` to multi-stage Debian glibc `mcr.microsoft.com/dotnet/sdk:10.0` → `aspnet:10.0`, non-root `USER app`, full ICU, exec-form `ENTRYPOINT ["dotnet", "Cycle App.dll"]`, no hardcoded `ASPNETCORE_URLS`.
+  - Hardened `Cycle App/.dockerignore` (excluded `Cycle App.Tests/`, `launchSettings.json`, dumps, backups, certs/keys, `.env*`, `secrets.json`, `TestResults/`, `coverage/`, markdown, examples).
+  - Added `Cycle App/Cycle App/Configuration/RuntimeDeploymentExtensions.cs` (validated `PORT` `1..65535`, strict `Cors:AllowedOrigins` with no wildcards/HTTP/localhost fallback in Production, conditional `ForwardedHeaders` rejecting blanket proxy trust) and wired into `Program.cs` alongside `/health/live` (`200`) and `/health/ready` (bounded 3s `SELECT 1`, `200`/`503`).
+  - Added `Cycle App/render.yaml.example`, `Cycle App/.env.local.example`, `/Users/shyamsv/Desktop/cycle/public/config.production.example.json`, `Cycle App/Cycle App.Tests/Phase18DeploymentReadinessTests.cs`, `docs/release/18-render-deployment-runbook.md`, and `docs/implementation-prompts/18-render-docker-deployment-and-production-readiness-report.md`.
+- **Verification Results:**
+  - Backend Release build: **0 warnings, 0 errors**. Backend xUnit (`127.0.0.1:5443/cycle_maintenance_test`, `60|12|19` + `TEST_SECONDARY` fixture): **159 / 159 PASS (`0` failed, `0` skipped, `48s`)**.
+  - Host published-DLL rehearsal (macOS `arm64`, NOT Docker): `PORT=10000` (`0.57s`, `154.6 MB` RSS, `live=200`, `ready=200`, `SIGTERM=0`), `PORT=10080` (`0.36s`, `ready=200`, `SIGTERM=0`), invalid `PORT=abc` fail-closed (`-6`), DB outage `ready=503` / `live=200` → recovery `ready=200`.
+  - Frontend: `npx tsc --noEmit` (`0` errors), Vitest **23 / 23 files, 117 / 117 PASS**, `npm run build` clean (`dist/admin-cy`; `4` pre-existing NG8107/NG8102 warnings).
+- **Blockers & Verdicts:** Local Docker runtime **BLOCKED** (`docker`/`podman`/`colima` unavailable on host). Local implementation, DB/config, security, regression, and Git prep: **GO**. Render deployment, Neon production connectivity/migration, and frontend rollout: **NOT AUTHORIZED / PENDING**.
+- **Safety Boundaries:** Zero Neon/remote DB access, zero real external messages, zero Git commits/pushes/branch switches, zero cloud/Render/frontend deployments. Temporary PG16 (`5443`) and scratch publish cleaned.
+- **Next Recommended Action:** Run `docker build --platform linux/amd64` + container smoke check on a Docker-enabled host, review Phase 18 diff and pre-existing findings, and provide separate explicit approval before any Git push, Render setup, or frontend rollout.

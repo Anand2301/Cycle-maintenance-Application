@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using System.Threading.RateLimiting;
 using Cycle_App.Common.Errors;
+using Cycle_App.Configuration;
 using Cycle_App.Data;
 using Cycle_App.Features.Tickets.CompleteTicket;
 using Cycle_App.Services.WhatsApp;
@@ -19,6 +20,15 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var runtimeListenUrl = RuntimeDeploymentExtensions.ResolveRuntimeListenUrl(
+    Environment.GetEnvironmentVariable("PORT"),
+    Environment.GetEnvironmentVariable("ASPNETCORE_URLS"),
+    Environment.GetEnvironmentVariable("ASPNETCORE_HTTP_PORTS"));
+if (runtimeListenUrl is not null)
+{
+    builder.WebHost.UseUrls(runtimeListenUrl);
+}
 
 if (!builder.Environment.IsDevelopment() &&
     string.Equals(Environment.GetEnvironmentVariable("CYCLE_USE_LOCAL_USER_SECRETS"), "true", StringComparison.OrdinalIgnoreCase))
@@ -288,24 +298,38 @@ builder.Services.AddAuthorization(options =>
         policy.RequireRole("Admin", "Employee", "Technician"));
 });
 
-// CORS
+// CORS (validated explicit origins from configuration; no wildcard or localhost fallback in production)
+var allowedCorsOrigins = RuntimeDeploymentExtensions.ResolveCorsAllowedOrigins(
+    builder.Configuration,
+    builder.Environment);
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("Frontend", policy =>
     {
-        policy
-            .WithOrigins(
-                "http://localhost:4200",
-                "https://freewheeldashboard.netlify.app"
-            )
-            .AllowAnyHeader()
-            .AllowAnyMethod();
+        if (allowedCorsOrigins.Length > 0)
+        {
+            policy
+                .WithOrigins(allowedCorsOrigins)
+                .AllowAnyHeader()
+                .AllowAnyMethod();
+        }
     });
 });
+
+// Conditional trusted forwarded headers (disabled unless explicit KnownProxies/KnownNetworks provided)
+var forwardedHeadersOptions = new Microsoft.AspNetCore.Builder.ForwardedHeadersOptions();
+var useForwardedHeaders = RuntimeDeploymentExtensions.TryConfigureTrustedForwardedHeaders(
+    forwardedHeadersOptions,
+    builder.Configuration);
 
 var app = builder.Build();
 
 // Middleware
+if (useForwardedHeaders)
+{
+    app.UseForwardedHeaders(forwardedHeadersOptions);
+}
 app.UseCors("Frontend");
 app.UseMiddleware<GlobalExceptionMiddleware>();
 app.UseStatusCodePages(async statusCodeContext =>
@@ -406,7 +430,27 @@ if (isDevOrTest || (swaggerOptIn && !hasWildcardListener))
     app.UseSwaggerGen();
 }
 
+// Minimal unauthenticated health endpoints (no business data, credentials, or stack traces)
 app.MapGet("/health", () => Results.Ok(new { status = "healthy" })).AllowAnonymous();
+app.MapGet("/health/live", () => Results.Ok(new { status = "live" })).AllowAnonymous();
+app.MapGet("/health/ready", async (IDbConnectionFactory dbFactory, CancellationToken ct) =>
+{
+    using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+    timeoutCts.CancelAfter(TimeSpan.FromSeconds(3));
+    try
+    {
+        await using var conn = await dbFactory.CreateOpenConnectionAsync(timeoutCts.Token);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT 1";
+        cmd.CommandTimeout = 3;
+        await cmd.ExecuteScalarAsync(timeoutCts.Token);
+        return Results.Ok(new { status = "ready" });
+    }
+    catch
+    {
+        return Results.Json(new { status = "unavailable" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+}).AllowAnonymous();
 
 app.Run();
 

@@ -58,7 +58,7 @@ public class BookDemoEndpoint: Endpoint<BookDemoRequest,BookDemoResponse>
 
             please contact the customer for a demo
             """;
-        var whatsAppUrl = _whatsappservice.GenerateChatUrl("SERVICE_CENTER_WHATSAPP_NUMBER", message);
+        var whatsAppUrl = _whatsappservice.GenerateChatUrl("918122562803", message);
         await Send.OkAsync(
             new BookDemoResponse
             {

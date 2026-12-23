@@ -1,11 +1,44 @@
+# Version control & IDE metadata
+**/.git/
+**/.gitignore
+**/.vs/
+**/.idea/
+**/.vscode/
+**/.DS_Store
 
-.git
-.vs
-.vscode
-**/bin
-**/obj
-**/node_modules
-.env
-.env.*
-*.user
-*.suo
+# Build outputs & caches
+**/bin/
+**/obj/
+**/node_modules/
+**/.angular/
+**/TestResults/
+**/coverage/
+**/dist/
+
+# Test projects & local launch profiles
+Cycle App.Tests/
+**/Properties/launchSettings.json
+
+# Secrets, local env overrides, certificates & keys
+**/.env
+**/.env.*
+**/secrets.json
+**/*.user
+**/*.suo
+**/*.pfx
+**/*.p12
+**/*.key
+**/*.pem
+**/*.crt
+
+# Database dumps, backups, local data & reports
+**/*.dump
+**/*.backup
+**/*.bak
+**/*.sqlite
+**/*.db
+**/*.log
+**/*.har
+**/*.md
+render.yaml.example
+.env.local.example

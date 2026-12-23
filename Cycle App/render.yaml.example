@@ -1,0 +1,64 @@
+# =============================================================================
+# EXAMPLE ONLY — DO NOT APPLY OR ENABLE BLUEPRINT SYNC WITHOUT APPROVAL
+# Render Docker Web Service Blueprint Reference for Cycle Maintenance API
+# Reference: https://render.com/docs/blueprint-spec
+# =============================================================================
+
+services:
+  - type: web
+    name: cycle-maintenance-api
+    runtime: docker
+    region: ohio # Align with Neon us-east-2 region; confirm availability before rollout
+    plan: free # Demo only; evaluate paid always-on plan for live workshop use
+    rootDir: Cycle App
+    dockerfilePath: Dockerfile
+    dockerContext: .
+    autoDeploy: false
+    healthCheckPath: /health/ready
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: DOTNET_ENVIRONMENT
+        value: Production
+      - key: PORT
+        value: "10000"
+      - key: ConnectionStrings__DefaultConnection
+        sync: false # Owner sets Neon TLS pooled/direct connection string in Render dashboard
+      - key: Jwt__Secret
+        sync: false # Owner sets >= 32-byte cryptographically random secret
+      - key: Jwt__Issuer
+        value: CycleMaintenance
+      - key: Jwt__Audience
+        value: CycleMaintenanceClient
+      - key: Jwt__ExpirationMinutes
+        value: "1020"
+      - key: Frontend__BaseUrl
+        value: https://freewheeldashboard.netlify.app
+      - key: Cors__AllowedOrigins__0
+        value: https://freewheeldashboard.netlify.app
+      - key: AllowedHosts
+        sync: false # Set to approved Render host (e.g., cycle-maintenance-api.onrender.com)
+      - key: ForwardedHeaders__Enabled
+        value: "false" # Enable ONLY after confirming exact Render trusted proxy CIDR/IPs
+      - key: CYCLE_USE_LOCAL_USER_SECRETS
+        value: "false"
+      - key: CYCLE_ENABLE_SWAGGER
+        value: "false"
+      - key: DevelopmentAuth__AllowAnonymousUserCreation
+        value: "false"
+      - key: Email__Host
+        value: smtp.gmail.com
+      - key: Email__Port
+        value: "587"
+      - key: Email__UseSsl
+        value: "true"
+      - key: Email__Username
+        sync: false
+      - key: Email__Password
+        sync: false
+      - key: Email__SenderEmail
+        sync: false
+      - key: Email__SenderName
+        value: Cycle Maintenance
+      - key: WhatsApp__ServiceCenterNumber
+        sync: false
