@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 using FastEndpoints;
 using FluentValidation;
 
@@ -22,6 +22,7 @@ public class BookDemoValidator : Validator<BookDemoRequest>
 
         RuleFor(x => x.Email)
             .EmailAddress()
+            .MaximumLength(254)
             .When(x => !string.IsNullOrWhiteSpace(x.Email))
             .WithMessage("Please provide a valid email address");
 

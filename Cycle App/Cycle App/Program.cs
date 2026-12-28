@@ -45,6 +45,14 @@ builder.Services
 builder.Services.AddSingleton<IDbConnectionFactory, DbConnectionFactory>();
 
 // Application Services
+builder.Services.Configure<WhatsAppSettings>(
+    builder.Configuration.GetSection(WhatsAppSettings.SectionName));
+var whatsAppSettings = builder.Configuration
+    .GetSection(WhatsAppSettings.SectionName)
+    .Get<WhatsAppSettings>() ?? new WhatsAppSettings();
+whatsAppSettings.Validate();
+
+builder.Services.AddHttpClient<IWhatsAppCloudApiClient, WhatsAppCloudApiClient>();
 builder.Services.AddScoped<IWhatsAppService, WhatsAppService>();
 builder.Services.AddScoped<IPasswordHasher, Argon2PasswordHasher>();
 builder.Services.AddScoped<IAccountActivationService, AccountActivationService>();
@@ -60,7 +68,14 @@ builder.Services.AddScoped<AccountsReportingService>();
 builder.Services.AddScoped<IExpensePostingService, ExpensePostingService>();
 builder.Services.AddSingleton<IExpensePostingHook, NoOpExpensePostingHook>();
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.TryAddScoped<ICustomerOtpSender, DisabledCustomerOtpSender>();
+if (whatsAppSettings.IsActiveMode)
+{
+    builder.Services.TryAddScoped<ICustomerOtpSender, WhatsAppCloudApiOtpSender>();
+}
+else
+{
+    builder.Services.TryAddScoped<ICustomerOtpSender, DisabledCustomerOtpSender>();
+}
 builder.Services.AddScoped<CustomerOtpService>();
 builder.Services.AddScoped<CustomerNotificationService>();
 builder.Services.AddHostedService<ServiceReminderHostedService>();
@@ -144,6 +159,22 @@ builder.Services.AddRateLimiter(options =>
                 AutoReplenishment = true
             });
     });
+
+    options.AddPolicy("InquiryPolicy", httpContext =>
+    {
+        var remoteIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var partitionKey = $"{httpContext.Request.Path}:{remoteIp}";
+
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey,
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(15),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+    });
 });
 
 
@@ -176,6 +207,10 @@ if (string.IsNullOrWhiteSpace(jwtSettings.Issuer) ||
         "JWT Issuer or Audience is missing.");
 }
 
+builder.Services.AddSignalR();
+builder.Services.AddSingleton<CycleMaintenance.Features.ServiceBookings.WorkshopConnectionRegistry>();
+builder.Services.AddSingleton<CycleMaintenance.Features.ServiceBookings.IServiceBookingLiveNotifier, CycleMaintenance.Features.ServiceBookings.SignalRServiceBookingLiveNotifier>();
+
 // JWT Authentication
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -202,6 +237,20 @@ builder.Services
 
         options.Events = new JwtBearerEvents
         {
+            OnMessageReceived = context =>
+            {
+                // Extract access_token query string ONLY on the exact SignalR hub path.
+                var path = context.HttpContext.Request.Path;
+                if (path.StartsWithSegments("/hubs/workshop-notifications", StringComparison.OrdinalIgnoreCase))
+                {
+                    var accessToken = context.Request.Query["access_token"];
+                    if (!string.IsNullOrWhiteSpace(accessToken))
+                    {
+                        context.Token = accessToken;
+                    }
+                }
+                return Task.CompletedTask;
+            },
             OnTokenValidated = async context =>
             {
                 var validator = context.HttpContext.RequestServices
@@ -296,6 +345,10 @@ builder.Services.AddAuthorization(options =>
 
     options.AddPolicy("TechnicianOrAdmin", policy =>
         policy.RequireRole("Admin", "Employee", "Technician"));
+
+    options.AddPolicy("WorkshopStaffNotifications", policy =>
+        policy.RequireAuthenticatedUser()
+              .RequireRole("Admin", "Manager", "Employee", "Technician"));
 });
 
 // CORS (validated explicit origins from configuration; no wildcard or localhost fallback in production)
@@ -312,7 +365,8 @@ builder.Services.AddCors(options =>
             policy
                 .WithOrigins(allowedCorsOrigins)
                 .AllowAnyHeader()
-                .AllowAnyMethod();
+                .AllowAnyMethod()
+                .AllowCredentials();
         }
     });
 });
@@ -388,6 +442,12 @@ app.UseFastEndpoints(c =>
     c.Errors.ResponseBuilder = (failures, ctx, statusCode) =>
         ApiErrorFactory.FromValidationFailures(ctx, failures, statusCode);
 });
+
+app.MapHub<CycleMaintenance.Features.ServiceBookings.WorkshopNotificationsHub>("/hubs/workshop-notifications", options =>
+    {
+        options.CloseOnAuthenticationExpiration = true;
+    })
+    .RequireAuthorization("WorkshopStaffNotifications");
 
 var swaggerOptIn = string.Equals(
     Environment.GetEnvironmentVariable("CYCLE_ENABLE_SWAGGER"),

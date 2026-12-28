@@ -176,16 +176,17 @@ public class Phase14CustomerPortalTests : IClassFixture<ApiIntegrationTests.Test
         Assert.Equal(HttpStatusCode.NotFound, (await client.SendAsync(AuthRequest(HttpMethod.Get, $"/api/client/bicycles/{cycleB}", tokenA))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.SendAsync(AuthRequest(HttpMethod.Get, $"/api/client/services/{ticketOpenB}", tokenA))).StatusCode);
 
-        // 5. Appointments & Feedback
-        var tomorrow = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(Random.Shared.Next(10, 300)));
+        // 5. Appointments & Feedback (unique slot & key per run prevents repeat-run collision)
+        var tomorrow = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(Random.Shared.Next(10, 1800)));
+        var uniqueSlotTime = $"{Random.Shared.Next(8, 19):D2}:{Random.Shared.Next(0, 60):D2}:00";
         var apptResp = await client.SendAsync(AuthRequest(HttpMethod.Post, "/api/client/appointments", tokenA, new
         {
             serviceCenterId = centerId,
             cycleId = cycleA,
             appointmentDate = tomorrow.ToString("yyyy-MM-dd"),
-            appointmentTime = "10:00:00",
+            appointmentTime = uniqueSlotTime,
             serviceDetails = "Wheel truing",
-            idempotencyKey = "appt-1"
+            idempotencyKey = $"appt-{Guid.NewGuid():N}"
         }));
         Assert.Equal(HttpStatusCode.Created, apptResp.StatusCode);
 
@@ -195,7 +196,7 @@ public class Phase14CustomerPortalTests : IClassFixture<ApiIntegrationTests.Test
             serviceCenterId = centerId,
             cycleId = cycleA,
             appointmentDate = tomorrow.ToString("yyyy-MM-dd"),
-            appointmentTime = "10:00:00",
+            appointmentTime = uniqueSlotTime,
             serviceDetails = "Another request"
         }));
         Assert.Equal(HttpStatusCode.Conflict, apptCollision.StatusCode);

@@ -1402,3 +1402,263 @@ Include the roadmap update in the final execution report, with its exact path. D
 - **Blockers & Verdicts:** Local Docker runtime **BLOCKED** (`docker`/`podman`/`colima` unavailable on host). Local implementation, DB/config, security, regression, and Git prep: **GO**. Render deployment, Neon production connectivity/migration, and frontend rollout: **NOT AUTHORIZED / PENDING**.
 - **Safety Boundaries:** Zero Neon/remote DB access, zero real external messages, zero Git commits/pushes/branch switches, zero cloud/Render/frontend deployments. Temporary PG16 (`5443`) and scratch publish cleaned.
 - **Next Recommended Action:** Run `docker build --platform linux/amd64` + container smoke check on a Docker-enabled host, review Phase 18 diff and pre-existing findings, and provide separate explicit approval before any Git push, Render setup, or frontend rollout.
+
+
+---
+
+### Execution Log — Phase 18: React Client Portal & Appointment Booking Integration (2026-12-25 IST)
+
+- **Task Name:** Phase 18 — React Client Portal and Appointment Booking Integration (`freewheel-development/freewheel-frontend-demo`).
+- **Source Applications Inspected (Read-Only):**
+  - Angular Client Portal: `/Users/shyamsv/Desktop/cycle` (`resetpassword` @ `eff21af`, clean) — `client-portal.service.ts`, `portal-login.component.ts`, `portal-dashboard.component.ts`.
+  - Angular Appointment App: `/Users/shyamsv/Desktop/bicycle-service` (`ssversion` @ `120ae07`, clean) — `appointment.ts`, `appointment.html`, `appointmentservice.ts`, `src/service-center-data.ts`.
+  - `.NET 10` Backend: `/Users/shyamsv/Desktop/apinew/Cycle-maintenance-Application` — `ClientAuthEndpoints.cs`, `ClientAppointmentsFeedbackNotificationsEndpoints.cs`, `BookDemoEndpoint.cs`.
+- **Target Application Modified:** `/Users/shyamsv/Downloads/rtyui/freewheel-development/freewheel-frontend-demo` (`main` @ `61ef621`, React `19.3.1`, Vite `8.3.6`, React Router `7.18.6`, Zustand `5.1.0`, vanilla CSS).
+- **Files Created:**
+  - `src/services/apiClient.js`, `src/services/clientPortalService.js`, `src/services/appointmentService.js`
+  - `src/store/clientAuthStore.js` (Zustand + `sessionStorage`, JWT `exp` check, cache clear on logout/identity change)
+  - `src/components/client/ProtectedClientRoute.jsx`
+  - `src/data/bookingPackages.js` (17 canonical service packages `srv-01`–`srv-17` & 7 bike disciplines from `bicycle-service`)
+  - `src/styles/client-portal.css` (strictly scoped `.fw-portal-*` / `.fw-appt-*` using existing `variables.css` tokens)
+  - `src/pages/client/ClientLogin.jsx`, `src/pages/client/ClientDashboard.jsx`, `src/pages/Appointment.jsx`
+- **Minimal Existing Files Modified (Zero Visual Change to Existing Pages):**
+  - `.env.example` (added `VITE_API_BASE_URL`, `VITE_WORKSHOP_WHATSAPP_NUMBER`)
+  - `src/App.jsx` (added lazy routes: `/appointment`, `/client/login`, `/client/dashboard`, `/client/bicycles`, `/client/services`, `/client/invoices`, `/client/appointments`)
+  - `src/components/layout/navbar.jsx` (wired existing desktop & mobile `Account` buttons to `/client/dashboard` or `/client/login`)
+  - `src/data/services.js` (changed `BOOKING_URL` from `"/contact"` to `"/appointment"`)
+- **API Endpoints Reused (Zero Backend Changes):**
+  - Client Auth: `POST /api/client/auth/request-otp`, `POST /api/client/auth/verify-otp`, `POST /api/client/auth/logout`
+  - Client Portal: `GET /api/client/{dashboard,profile,bicycles,services,service-history,invoices,payments,appointments,notifications}`, `GET /api/client/invoices/{id}/pdf`, `POST /api/client/appointments`, `POST /api/client/feedback`
+  - Guest Booking: `POST /api/demo-requests`
+- **Verification Results:**
+  - Production build: `npm run build` **PASS** (lazy-loaded chunks, zero errors).
+  - Playwright E2E (isolated local mock API, zero real SMS/WhatsApp): **11 / 11 PASS** (protected route redirect, Navbar `Account` CTA, WhatsApp/SMS channel toggle, invalid OTP `400`, valid OTP login, reload session persistence, all `8` dashboard tabs, logout clearing session, `/services` `BOOK SERVICE` → `/appointment?service=...`, empty-submit validation, booking `500` preserving form data, booking confirmation with reference; zero unexpected console/page errors).
+  - Visual Regression (desktop `1440×900`, tablet `768×1024`, mobile `390×844`): Existing `Home`/`Services`/`Navbar`/`Footer` preserved (`home_mobile`, `home_tablet`, `services_mobile` byte-identical); new pages match obsidian `#0b0b0b` / `#151515` + `#c8ff00` brand aesthetic; fixed initial scroll-to-top polish on mount for new routes.
+- **Unresolved Dependencies / Findings:**
+  1. `BookDemoEndpoint.cs` (`POST /api/demo-requests`) currently persists only `{ Name, PhoneNumber, Email, Address }`, ignoring `bikeType`, `bikeModel`, `serviceId`, `appointmentDate`, and `notes` (backend untouched per boundary).
+  2. Backend CORS defaults to `http://localhost:4200`; local/prod React origins (e.g. `http://localhost:5173`, deployed React origin) must be added via `Cors__AllowedOrigins__0` when running against the real `.NET` API.
+  3. Live SMS/WhatsApp OTP providers remain postponed (`DisabledCustomerOtpSender` returns `503` in production until approved).
+  4. Customer-side profile edit and appointment cancel endpoints do not exist; those mutations are intentionally omitted.
+- **Safety Boundaries:** Zero modifications to Angular `cycle`, `bicycle-service`, `.NET` backend, or database; zero production DB access; zero real SMS/WhatsApp; zero Git commits/pushes/deployments.
+- **Next Recommended Action:** Owner decides whether to **(a)** approve backend extension of `POST /api/demo-requests` to persist bicycle/service/date/notes fields, **(b)** enable live OTP providers, and **(c)** configure `VITE_API_BASE_URL` and `Cors__AllowedOrigins` before committing/deploying.
+
+
+---
+
+### Execution Log — Phase 18.1: WhatsApp Cloud API, Inquiry Notifications & Client OTP (2026-12-25 IST)
+
+- **Task Name:** Phase 18.1 — WhatsApp Cloud API, Inquiry Notifications and Client OTP Integration (Mocked Local Integration + Mandatory Stop Before Live Messaging).
+- **Actual Work Completed:**
+  - **`.NET 10` Backend:** Added `WhatsAppSettings.cs` (fail-closed validation, E.164 digits normalization, masking, `TestRecipientAllowlist`), `WhatsAppCloudApiClient.cs` (single shared `IHttpClientFactory` Meta Graph API `v23.0` transport, Bearer auth, single-attempt no-blind-retry, sanitized template params, `Accepted` != `Delivered` semantics, redacted structured logging, `400/401/403/429/5xx`/timeout handling), `WhatsAppCloudApiOtpSender.cs` (WhatsApp-only adapter preserving disabled SMS), and `Phase181WhatsAppCloudApiTests.cs`.
+  - Wired `BookDemoEndpoint.cs` (`POST /api/demo-requests`, `InquiryPolicy` rate limit `10/15m`, persists 4 canonical fields BEFORE notification, server-configured recipient only, retains inquiry on provider failure, returns `"Your inquiry has been received. Our workshop will contact you."`), `BookDemoValidator.cs` (`Email` max length `254`), `Program.cs`, and safe disabled defaults in `appsettings.json`.
+  - **React (`freewheel-development/freewheel-frontend-demo`):** Updated `Appointment.jsx` copy minimally (honest inquiry wording, `Reference Only` on bike/package/date sections, canonical 4-field `{ name, phoneNumber, email, address }` payload, no auto-popup `wa.me`) and `ClientLogin.jsx` SMS tooltip. Zero visual/CSS redesign.
+  - **Docs:** Created `docs/release/18.1-meta-whatsapp-setup-guide.md` and `docs/implementation-prompts/18.1-whatsapp-cloud-api-report.md`.
+- **Verification Results:**
+  - Backend Release Build: **0 warnings, 0 errors**.
+  - Backend xUnit (`127.0.0.1:5444/cycle_maintenance_test`, `60|12|19`): Run 1 `166/167` (`Phase181` test cleanup fixed); Run 2 `166/167` (**all `Phase181` tests passed**; `Phase14CustomerPortalTests` line 190 failed only on repeat-run slot/idempotency reuse against same DB — passed on Run 1 on fresh DB).
+  - React Production Build: `npm run build` **PASS** (`827ms`); zero WhatsApp secrets in `dist/`.
+  - Playwright Verification: `PLAYWRIGHT_181_PASS` (canonical 4-field payload, accurate inquiry copy, zero auto-popup `wa.me`).
+- **Live Messaging Status:** **BLOCKED / NOT SENT** — stopped at Section 9 mandatory approval gate before sending any real Meta WhatsApp message.
+- **Safety Boundaries:** Zero modifications to Angular `cycle`/`bicycle-service`, zero DB migrations, zero Neon/production DB access, zero real WhatsApp/SMS/email messages, zero Git commits/pushes/deployments.
+- **Next Recommended Action:** Owner configures Meta test credentials/templates locally via `.NET User Secrets` (never in chat) per `docs/release/18.1-meta-whatsapp-setup-guide.md` and explicitly approves the 2-message live sandbox test (`1` workshop inquiry + `1` synthetic customer OTP).
+
+
+---
+
+### Historical Audit Record — Phase 1 Launch 01: Existing System Audit & Gap Analysis (2026-12-25 IST, Read-Only)
+
+- **Provenance:** Appended during Launch 02 from Launch 01 strictly read-only offline source audit (not runtime verification).
+- **Source State Audited:** React (`freewheel-development`): `main` @ `61ef621`; Angular SCMS (`cycle`): `resetpassword` @ `fc90d0c`; Angular Reference (`bicycle-service`): `ssversion` @ `120ae07`; `.NET 10` Backend (`Cycle-maintenance-Application`): `feature/phase-03-canonical-backend` @ `1108fac`.
+- **Key Findings:** `POST /api/demo-requests` persisted 4 fields only; `Appointments.CustomerId` is `NOT NULL` with no `'Pending'` status; zero staff `/api/appointments` endpoints existed; SCMS `/appointments` routes were commented out and mock-backed (`CycleDataService`); `NotificationLogs` lacked `InApp` channel and read/unread state; React deferred routes were open; `services.js` had `image: null` slots.
+- **Validation & Boundaries:** Offline source/schema inspection only. Zero files edited, zero builds/tests/DB connections/production access/messaging executed in Launch 01.
+
+---
+
+### Decision Register Record — Phase 1 Launch Decisions D01–D10 (2026-12-25 IST)
+
+- **Reference:** `docs/implementation-prompts/phase-1-website-launch/PHASE-1-LAUNCH-DECISIONS.md`
+- **Approved (9):** `D01` separate `ServiceBookingRequests` table; `D02` exact preferred date/time (`Asia/Kolkata`); `D03` issues/complaints optional; `D04` email & address optional; `D05` existing 17 website packages with server-validated IDs & name snapshots; `D06` Admin & Manager booking permissions; `D08` hide deferred nav & redirect deferred direct routes to `/`; `D09` prepare photo slots & add approved client photos when supplied; `D10` phone call or manual WhatsApp confirmation by staff (no auto-confirm/OTP).
+- **Pending (1):** **`D07` Staff notification mechanism — PENDING CLIENT DISCUSSION.** Explicitly supersedes earlier provisional 30-second polling suggestion; no polling, SignalR, external messaging, or notification table/API choice is approved yet.
+
+---
+
+### Execution Log — Phase 1 Launch 02: Public Website Scope & Design Preservation (2026-12-26 IST)
+
+- **Task Name:** Launch 02 — Public Website Scope and Design Preservation (`freewheel-development/freewheel-frontend-demo`).
+- **Approved Scope & Decisions Applied:** `D08` (route gating & navigation cleanup), `D09` (photo slot preparation), safe interim booking preview, hero/category CTA wiring. Zero backend/Angular/DB changes.
+- **Files Created / Modified (React Only):**
+  - Modified `src/App.jsx` (allowed `/`, `/services`, `/appointment`; redirected `/shop`, `/shop/*`, `/customization`, `/manufacturing`, `/client`, `/client/*`, `*` to `/` with `replace`; removed `<CartDrawer />` from Phase 1 tree without deleting source files).
+  - Modified `src/components/layout/navbar.jsx` (desktop & mobile show `Home`, `Services`, `Book a Service` only; hid `Search`, `Account`, `Cart`, `Shop`, `Customization`, `Manufacturing`).
+  - Modified `src/components/layout/Footer.jsx` (removed dead/deferred `/about`, `/contact`, `/shop`, `/customization`, `/manufacturing` links; kept `Home`, `Services`, `Book a Service` and `Coming Soon` labels).
+  - Modified `src/components/home/Divisions.jsx` (preserved 4-panel visual design; only `SERVICE` links to `/services`; deferred panels non-navigating `COMING SOON`).
+  - Modified `src/components/services/ServicesHero.jsx` (changed broken `/contact` button to `BOOK A SERVICE` linking to `/appointment`, reusing `.svc-btn--ghost`).
+  - Modified `src/pages/Appointment.jsx` (accessible without login/OTP; added `Preferred Time (IST)` field preview; displays `"Online booking is being prepared. Please contact the workshop for assistance."`; submission disabled with zero API calls, zero fake success, zero `wa.me` popups).
+  - Created `src/assets/services/README.md` (20-slot local photography manifest; safe blueprint fallbacks preserved pending real approved client photos).
+- **Verification Results:**
+  - Production build: `npm run build` **PASS** (`415ms`; zero deferred chunks emitted — only `index` + `Appointment`).
+  - Playwright E2E & Safety: **PASS** (`9/9` deferred/unknown routes redirect to `/` even with active fake `sessionStorage` client token; zero deferred/broken links on `Home`/`Services`; `14` category CTAs + hero CTA verified; brake preselection `srv-04` verified; `/appointment` preview & refresh work without OTP; `0` popups, `0` console/page errors; only existing Google Fonts `Michroma` external requests).
+  - Pre-existing Responsive Finding (not introduced by Launch 02, CSS untouched): `/services` has `2px` horizontal overflow on desktop (`1442/1440`) & tablet (`770/768`) and `13px` on mobile (`403/390`) in untouched `services.css`. Zero overflow on `/` and `/appointment` across all viewports.
+  - Visual Screenshots Captured: baseline & after at `1440×900`, `768×1024`, `390×844` + mobile menu open under scratch `launch02_shots/`.
+- **Gate Verdicts:** Public route scope **GO** | Navigation/CTA **GO** | Design preservation **GO** | Photo slot prep **GO** | Actual photo integration **PENDING (client assets)** | Local React build/testing **GO** | Booking integration **PENDING Launch 03/05** | Staff notification **PENDING (`D07`)** | Public production release **NO-GO**.
+- **Safety Boundaries:** Zero edits to Angular `cycle`, `bicycle-service`, `.NET` backend, or DB schema; zero production/Neon access; zero real messages; zero Git commits/pushes/deployments.
+- **Next Recommended Action:** Owner reviews Launch 02 report, supplies approved workshop/service photos (`D09`), and explicitly authorizes **Launch 03** (`ServiceBookingRequests` schema & API design) while continuing client discussion on `D07` (staff notification mechanism).
+
+---
+
+### Execution Log — Phase 1 Launch 03: Backend Booking & Database Integration (2026-12-26 IST)
+
+- **Task Name:** Launch 03 — Backend Booking and Database Integration (`.NET 10` Backend & Disposable PostgreSQL 16).
+- **Source State:** Backend (`Cycle-maintenance-Application`): `feature/phase-03-canonical-backend` @ `1108fac`. React (`freewheel-development`) and Angular (`cycle`, `bicycle-service`) strictly untouched.
+- **Decisions Applied:** `D01`–`D06`, `D08`–`D15` recorded in `docs/implementation-prompts/phase-1-website-launch/PHASE-1-LAUNCH-DECISIONS.md` (Section 7 dated amendment `2026-12-26 IST`). `D15` (`FWF-YYYYMMDD-XXXX` using `Asia/Kolkata` creation date) marked as proposed convention pending owner confirmation. **`D07` (staff notification mechanism) preserved as `PENDING CLIENT DISCUSSION`** — zero notification tables, polling, SignalR, or outbound messaging added.
+- **Files Created / Modified:**
+  - Created `Cycle App/Cycle App/Data/Migrations/20261226_01_R631_ServiceBookingRequests.sql` (`SHA-256: 3fe32a8044de049afac2ce6de5b1d9c1b3d63482e144da6e1515e5c541b6947c`) — additive `ServiceBookingDailyCounters`, `ServiceBookingRequests`, `ServiceBookingRequestStatusHistory`.
+  - Created `Cycle App/Cycle App/Data/Migrations/20261226_01_R631_ServiceBookingRequests_Rollback.sql` (disposable local testing only).
+  - Created `Cycle App/Cycle App/Features/ServiceBookings/ServiceBookingCatalog.cs` (17 packages `srv-01`–`srv-17`, 7 bicycle types, strict `YYYY-MM-DD`/`HH:mm[:ss]`, `Asia/Kolkata` via `TimeProvider`, SHA-256 fingerprint, `DeriveEffectiveStatus`).
+  - Created `Cycle App/Cycle App/Features/ServiceBookings/ServiceBookingEndpoints.cs` (public `POST /api/service-bookings` w/ `InquiryPolicy` & `Idempotency-Key`; staff `Admin`/`Manager` `GET /api/service-bookings`, `GET /api/service-bookings/{id}`, `PATCH /api/service-bookings/{id}/status`, `POST /api/service-bookings/{id}/link` w/ center scoping, `RowVersion` concurrency, advisory lock, atomic daily counter `FWF-YYYYMMDD-0001..9999`).
+  - Created `Cycle App/Cycle App.Tests/Launch03ServiceBookingTests.cs` (catalog validation + end-to-end persistence, idempotency, concurrency, RBAC, cross-center IDOR, confirm/cancel mandatory reason, linking, derived `In Progress` status, cancel blocked on active linked ticket).
+  - Modified `Cycle App/Cycle App.Tests/Phase14CustomerPortalTests.cs` (isolated random appointment slot & unique `idempotencyKey` to eliminate repeat-run collision).
+  - Created `docs/implementation-prompts/phase-1-website-launch/launch-03-api-contract-handoff.md` (API contract & Launch 04/05 handoff).
+  - Modified `docs/implementation-prompts/phase-1-website-launch/PHASE-1-LAUNCH-DECISIONS.md` (appended Section 7 `D11`–`D15`).
+- **Isolated PostgreSQL 16 Rehearsal (`127.0.0.1:5445`):**
+  - Baseline: `60|12|19` → `pg_dump -Fc`/`pg_restore` check: `60|12|19` → Apply: `63|13|19` → Duplicate guard: `PASS` (halted cleanly) → Rollback: `60|12|19` → Reapply: `63|13|19`.
+  - Schema delta strictly additive; zero changes to `Appointments`, `DemoRequests`, `NotificationLogs`, inventory, or accounting tables.
+- **Defects Resolved During Verification:**
+  1. Replaced `IDbTransaction` with `NpgsqlTransaction` for `RollbackAsync` in `LinkServiceBookingEntitiesEndpoint`.
+  2. Mapped PostgreSQL `TIME WITHOUT TIME ZONE` to `System.TimeOnly` (`"HH:mm:ss"`) in `ServiceBookingEndpoints.cs`.
+  3. Scoped `QueryMultipleAsync` disposal before `WorkshopScopeHelper.UserHasServiceCenterAsync` in `GetServiceBookingByIdEndpoint` to eliminate `NpgsqlOperationInProgressException`.
+  4. Fixed `Launch03ServiceBookingTests` synthetic seed (`CustomerProfiles` row for `403` check; `Tickets` required columns `ContactPhone`, `Description`, `CreatedBy` replacing non-existent `Issues`).
+  5. Fixed `Phase14CustomerPortalTests` repeat-run appointment slot/idempotency collision.
+- **Build & Regression Verification (`127.0.0.1:5446`, `63|13|19`):**
+  - Release build (`Cycle App.Tests.csproj -c Release --no-restore`): **0 Warning(s), 0 Error(s)**.
+  - Full xUnit Run 1: **169 / 169 PASS** (`47.3973s`, exit `0`).
+  - Full xUnit Run 2 (consecutive repeat on same isolated DB): **169 / 169 PASS** (`45.8753s`, exit `0`).
+  - Disposable PG16 cluster (`/tmp/pg16_l03_diag`) and temp logs stopped and removed (`CLEANUP_OK`).
+- **Known Coverage / Deferred Items:** Dedicated isolated tests for `9999`/day counter overflow, `429` rate-limit exhaustion, and DB restart persistence were not separately automated beyond transaction/advisory-lock enforcement; `D07` notification mechanism remains pending client discussion; `D15` creation-date prefix convention pending owner confirmation; `D09` client photos pending; Launch 02 `/services` horizontal overflow (`2px` desktop/tablet, `13px` mobile) carried forward to Launch 05.
+- **Gate Verdicts:** Additive migration design **GO** | Isolated PG16 rehearsal **GO** | Full guest persistence **GO** | Reference/idempotency **GO** | Staff list/detail/auth **GO** | Status/history/cancellation **GO** | Manual linking & effective ticket lifecycle **GO** | Existing contract compatibility **GO** | Full xUnit regressions **GO (169/169 ×2)** | Local backend readiness **GO** | React/Angular integration **PENDING Launch 04/05** | `D07` staff notification **PENDING CLIENT DISCUSSION** | Photography (`D09`) **PENDING CLIENT ASSETS** | Production release **NO-GO / NOT AUTHORIZED**.
+- **Safety Boundaries:** Zero production/Neon access, zero real WhatsApp/SMS/email messages, zero React/Angular edits, zero notification tables/endpoints, zero Git commits/pushes/deployments.
+- **Next Recommended Action:** **STOP** for owner review of Launch 03 report and `D15` prefix confirmation before authorizing **Launch 04** (Angular SCMS booking queue & linking UI). Continue client discussion on `D07` before Launch 06.
+
+---
+
+### Execution Log — Phase 1 Launch 04: Angular SCMS Service Booking Management (2026-12-26 IST)
+
+- **Task Name:** Launch 04 — Angular SCMS Service Booking Management (`/Users/shyamsv/Desktop/cycle`).
+- **Source State:** Angular SCMS (`cycle`): `resetpassword` @ `fc90d0c` (Angular `21.2`, PrimeNG `21.1.9`, Tailwind `4.3.3`, Vitest `4.0.8`). `.NET 10` backend (`1108fac`), DB migrations, React (`freewheel-development`), and `bicycle-service` strictly untouched.
+- **Decisions Recorded & Applied:** `D01`–`D06`, `D08`–`D20` including **`D15` clarification** (`FWF-YYYYMMDD-XXXX` uses IST creation date) and **`D16`–`D20`** in `docs/implementation-prompts/phase-1-website-launch/PHASE-1-LAUNCH-DECISIONS.md` (Section 8 dated amendment `2026-12-26 IST`). **`D07` preserved as `PENDING CLIENT DISCUSSION`** (zero polling, SignalR, unread badges, or notification tables/APIs).
+- **Files Created / Modified (Angular SCMS Only):**
+  - Created `src/app/models/service-booking.models.ts` (typed DTOs matching Launch 03, `normalizeHistoryEntry` handling lowercase Dapper dynamic keys, IST calendar/time/timestamp formatters, `isValidUuid`, status severity mapping).
+  - Created `src/app/services/service-booking.service.ts` (5-endpoint typed client via `AppConfigService.apiUrl` + `HttpParams`, bounded `pageSize=1` summary totals reusing active tab = `4` initial GETs, zero polling/localStorage PII/mutation auto-retry).
+  - Created `src/app/pages/service-bookings/service-bookings-list.component.ts` (`Pending`-default queue, 6 summary cards with honest `—` / `Needs aggregate API` for derived `In Progress` & `Completed`, `<p-iconfield>` search, preferred date range, lazy server pagination).
+  - Created `src/app/pages/service-bookings/service-booking-detail.component.ts` (dedicated page `/service-bookings/:id`, full contact/service/schedule cards, copy-phone action, normalized immutable history, manual Confirm/Cancel dialogs w/ mandatory nonblank `<= 500` reason & `expectedRowVersion` + `409` handling, explicit verified customer/bicycle/ticket/optional appointment linking, Admin-only deep links matching route guards).
+  - Created `src/app/services/service-booking.service.spec.ts` (7 Vitest specs covering guards, paging/filter encoding, bounded summary counts, lowercase Dapper history normalization, mutations, IST formatting, UUID validation).
+  - Modified `src/app/app.routes.ts` (added `/service-bookings` and `/service-bookings/:id` under `AppLayout` protected by `workshopManagerGuard`; commented mock `/appointments` left untouched).
+  - Modified `src/app/layout/component/app.topbar.ts` (added **Service Bookings** under **Operations** for `Admin` and `Manager` via `canAccessWorkshopOperations()`, hidden from pure Technicians; desktop menubar, mobile drawer & search).
+  - Modified `src/app/pages/customers/customers-list.component.ts`, `src/app/pages/bicycles/bicycles-list.component.ts`, `src/app/pages/services-mgmt/service-form.component.ts` (minimal optional `openCreate=1`, `customerId`, validated UUID `returnBookingId` return links with zero raw PII in URLs; existing flows 100% preserved).
+- **Contract & Backend Gaps Identified (No Backend Edits Made):**
+  1. `GET /api/service-bookings` filters on stored status only (`Pending` | `Confirmed` | `Cancelled`); global `In Progress` / `Completed` counts and filters require a separately approved backend aggregate endpoint.
+  2. Zero staff `/api/appointments` creation endpoint exists; optional appointment linking accepts an existing valid UUID only.
+  3. `GET /api/tickets/{id}` and SCMS `/customers/:id`, `/bicycles/:id` routes are Admin-only; Manager booking detail hides those deep links cleanly to avoid redirect/403 loops.
+  4. `GET /api/service-bookings/{id}` returns Dapper dynamic `history` with lowercase keys (`eventtype`, `oldstatus`, `newstatus`, `actorrole`, `createdat`); normalized cleanly in Angular.
+- **Isolated Verification Results:**
+  - **Environment:** Disposable PG16 (`127.0.0.1:5447`, `cycle_maintenance_test`, `63|13|19` with all 13 `R631` migrations incl. `20261226_01_R631_ServiceBookingRequests.sql`), local `.NET 10` API (`127.0.0.1:5294`, `WhatsApp__Enabled=false`), local Angular static copy (`/tmp/l04_scms_serve` on `127.0.0.1:4294`; repo `public/config.json` untouched).
+  - **Vitest (Note: Node `v26.15.0` requires `NODE_OPTIONS=--no-experimental-webstorage` for jsdom `localStorage`):** baseline `23/23` files (`117/117` tests) → final **`24/24` files (`124/124` tests, `4.65s`, exit `0`)**.
+  - **Production Build:** `npm run build` **PASS** (exit `0`, zero errors, zero new warnings; pre-existing `NG8102`/`NG8107` warnings untouched).
+  - **API E2E Script:** **PASS (`API_E2E_ALL_PASS`)** — seeded 4 bookings via `POST /api/service-bookings`, verified `401`/`403`/`404` RBAC/IDOR, `409` stale `RowVersion`, active-ticket cancel block (`409`), blank reason (`400`), `Confirmed -> In Progress` derivation, exact counts (`Pending=2`, `Confirmed=1`, `Cancelled=1`, `All=4`), and 5 lowercase `history` entries.
+  - **Playwright Live Browser Verification (Chromium headless, 1440×900 / 768×1024 / 390×844):** **18/18 PASS**, **`4` GET requests** on initial overview load, **`0` `NG0100`**, **`0` console/page errors**, **`0` failed local API calls**, **`0px` horizontal overflow** on all 6 viewport checks. (Pre-existing PostHog telemetry contacted `us-assets.i.posthog.com` / `us.i.posthog.com`; zero Render/Neon/production API traffic.)
+  - **Visual Defects Caught & Fixed During Verification:** (1) `<p-iconfield>` search icon padding, (2) `onLazyLoad` double-fetch race that cancelled initial summary counts request, (3) `whitespace-nowrap` on mobile reference badge.
+  - **Screenshots Captured:** `scratch/launch04_shots/` (`list-desktop-1440.png`, `list-tablet-768.png`, `list-mobile-390.png`, `detail-linked-desktop-1440.png`, `detail-linked-tablet-768.png`, `detail-linked-mobile-390.png`).
+  - **Note on Chrome DevTools MCP:** Timed out waiting for Chrome remote-debugging approval; executed full live browser verification via local Playwright headless Chromium (`chromium_headless_shell-1260`) instead.
+- **Gate Verdicts:** Route/nav/security **GO** | Status count accuracy **CONDITIONAL GO** (exact stored counts `Pending`/`Confirmed`/`Cancelled`/`All`; `In Progress`/`Completed` honestly unavailable pending backend aggregate API) | Paginated list **GO** | Detail/history **GO** | Manual confirmation/cancellation **GO** | Existing customer/bicycle nav & linking **GO** | Existing ticket intake/link/effective status **GO** | Design preservation **GO** | Isolated real-backend integration **GO** | Angular regression/build **GO (124/124)** | Roadmap/decisions **GO** | Public React integration **PENDING Launch 05** | Staff notification (`D07`) **PENDING CLIENT DISCUSSION** | Photography (`D09`) **PENDING CLIENT ASSETS** | Production release **NO-GO / NOT AUTHORIZED**.
+- **Safety Boundaries:** Zero `.NET`/migration/DB/React/`bicycle-service` edits, zero Neon/production access, zero real messages, zero Git commits/pushes/deployments.
+- **Next Recommended Action:** **STOP** for owner review before authorizing **Launch 05** (React booking form integration with `POST /api/service-bookings`). Decide whether to add an optional backend aggregate status-count endpoint and continue client discussion on `D07` before Launch 06.
+
+---
+
+### Execution Log — Phase 1 Launch 05: React Service Booking Integration (2026-12-26 IST)
+
+- **Task Name:** Launch 05 — React Service Booking Integration (`/Users/shyamsv/Downloads/rtyui/freewheel-development/freewheel-frontend-demo`).
+- **Source State:** React (`freewheel-development`): `main` @ `61ef621`. Angular SCMS (`cycle`, `resetpassword` @ `fc90d0c`), `bicycle-service`, `.NET 10` backend (`feature/phase-03-canonical-backend` @ `1108fac`), and DB migrations strictly untouched.
+- **Approved Decisions Applied:** `D01`–`D20`. **`D07` (staff notification mechanism) remains `PENDING CLIENT DISCUSSION`** — zero notification APIs, polling, SignalR, unread indicators, or outbound WhatsApp/SMS/email implemented. `D09` approved workshop photos remain **pending client assets**.
+- **Files Modified (React Only):**
+  - Modified `src/components/services/services.css` (minimal targeted horizontal overflow fix: `min-width: 0` on `.svc-hero-copy`, `.svc-hero-media`, `.svc-catalogue-copy`, `.svc-catalogue-media`, `.svc-category-content`; `overflow-x: clip` scoped to `.svc-hero` for GSAP `x: 40` slide-in; `clamp(24px, 3.8vw, 56px)` + `overflow-wrap: break-word` on `.svc-catalogue-copy h2`; zero global `html`/`body` overflow masking or redesign).
+  - Modified `src/services/apiClient.js` (parsed Launch 03 FastEndpoints `error.message`/`error.code`/`error.details` and preserved `Retry-After` header).
+  - Modified `src/services/appointmentService.js` (wired anonymous `POST /api/service-bookings` with explicit `Idempotency-Key` header, strict 10-field DTO allowlist, CSPRNG `generateIdempotencyKey()`, `Asia/Kolkata` `getIstNowParts()`/`isFutureIstDateTime()`, `normalizeGuestPhone()`, strict `parseBookingReceipt()` validator; zero fallback to legacy `/api/demo-requests`).
+  - Modified `src/pages/Appointment.jsx` (replaced interim disabled preview with functional guest booking flow, in-memory idempotency state machine `editing -> submitting -> success | rejected | uncertain | conflict`, `beforeunload` warning while in-flight/uncertain, copy-reference receipt showing real server `FWF-YYYYMMDD-XXXX` and `Status: Pending`, zero PII in browser storage/receipt/URL, zero auto-opened WhatsApp popup).
+  - Modified `src/styles/client-portal.css` (added 5-line `.fw-portal-error-text` style rule).
+- **Isolated 4-Tier Verification Stack:**
+  - Disposable PG16 (`127.0.0.1:5448`, `cycle_maintenance_test`, `63|13|19` with all 13 `R631` migrations), local `.NET 10` API (`127.0.0.1:5295`, `WhatsApp__Enabled=false`, CORS allowing `http://127.0.0.1:4395` & `http://127.0.0.1:4295`), isolated React build (`/tmp/l05_react_dist` on `127.0.0.1:4395`), isolated Angular SCMS copy (`/tmp/l05_scms_serve` on `127.0.0.1:4295`).
+  - Third-party hosts (`fonts.googleapis.com`, `us-assets.i.posthog.com`, `us.i.posthog.com`) blocked at Playwright network boundary.
+- **Verification Results:**
+  - **React Vite Build:** `npm run build` **PASS** (`350ms`); isolated E2E build **PASS** (`169ms`).
+  - **Direct CORS Preflight:** `OPTIONS /api/service-bookings` → **`204`**, `Access-Control-Allow-Origin: http://127.0.0.1:4395`, `Access-Control-Allow-Headers: content-type,idempotency-key`.
+  - **`/services` Horizontal Overflow:** baseline `390px` was **`+66px`** (`456/390`, `.svc-catalogue-copy h2`) → after fix **`0px` across all 4 tested viewports** (`1440: 0px`, `768: 0px`, `390: 0px`, `320: 0px`).
+  - **Playwright Cross-Stack E2E:** all deferred routes redirect to `/` even with fake session token; `?service=brake` → `srv-04`; `17` packages; past IST rejected client-side; full submission **`201`** (`FWF-20261226-0001`); minimal submission **`201`** (`FWF-20261226-0002`); simulated dropped response after real server commit triggered `uncertain` recovery state and same-key retry returned **`200`** (`FWF-20261226-0003`, identical `Idempotency-Key`); zero booking PII in `localStorage`/`sessionStorage`; `0` calls to `/api/demo-requests`; Angular SCMS `/service-bookings` showed all 3 bookings (`Pending=3`).
+  - **PostgreSQL Read-Only Verification:** `BOOKINGS=3 HISTORY=3 CUSTOMERS=0 CYCLES=0 TICKETS=0 APPTS=0`; `NULL` optional fields verified on `FWF-20261226-0002`; altered-payload same-key conflict test → `201` then **`409`**.
+  - **Screenshots Captured:** `scratch/launch05_shots/` (`services-after-1440.png`, `services-after-390.png`, `react-receipt-1440.png`, `scms-after-react-bookings-1440.png`).
+- **Known Limitations & Carried-Forward Items:** In-memory idempotency attempt state does not survive a full browser refresh (intentional to avoid persisting guest PII in browser storage); `D07` notification mechanism pending client discussion; Launch 04 derived `In Progress`/`Completed` aggregate count gap carried forward; Manager Admin-only deep-link restrictions unchanged; `D09` client photos pending; `9999`/day counter overflow, `429` exhaustion, and DB restart persistence carried to Launch 07.
+- **Gate Verdicts:** Route/CTA/17-package mapping **GO** | Full guest booking & persistence **GO** | Exact IST time & optionality **GO** | Idempotency/recovery & pending receipt **GO** | Real SCMS visibility/auth **GO** | Local CORS/config compatibility **GO** | Services overflow & visual preservation **GO** | Local React build & cross-stack verification **GO** | Roadmap maintenance **GO** | Photo slots **GO** / actual photos **PENDING CLIENT ASSETS (`D09`)** | Staff notification (`D07`) **PENDING CLIENT DISCUSSION** | Production release **NO-GO / NOT AUTHORIZED**.
+- **Safety Boundaries:** Zero `.NET`/Angular/`bicycle-service`/DB/migration edits, zero Neon/production access, zero real messages, zero Git commits/pushes/deployments.
+- **Next Recommended Action:** **STOP** before **Launch 06**. Obtain client decision on **`D07`** (staff notification mechanism) and owner approval before implementing Launch 06 notifications and manual WhatsApp/phone contact action.
+
+---
+
+### Execution Log — Phase 1 Launch 06: Booking Notifications & WhatsApp Confirmation (2026-12-27 IST)
+
+- **Task Name:** Launch 06 — Post-Commit SignalR Notifications, Customer WhatsApp Handoff & Manual Staff Contact Actions.
+- **Source State:** Backend (`Cycle-maintenance-Application`): `feature/phase-03-canonical-backend` @ `1108fac`; Angular SCMS (`cycle`): `resetpassword` @ `fc90d0c`; React (`freewheel-development`): `main` @ `61ef621`. Zero DB schema changes or migrations (`63|13|19`).
+- **Decisions Recorded & Applied:** Appended **`D07` APPROVED amendment** (dated `2026-12-27 IST`) to `docs/implementation-prompts/phase-1-website-launch/PHASE-1-LAUNCH-DECISIONS.md` (Section 9). Preserves `D01`–`D06` and `D08`–`D20` unchanged; former pending `D07` history retained.
+- **Files Created / Modified:**
+  - **Backend (`.NET 10`):** Created `Features/ServiceBookings/WorkshopNotificationsHub.cs` (`IServiceBookingLiveNotifier`, `SignalRServiceBookingLiveNotifier`, `WorkshopNotificationsHub` with mutually exclusive `center:{id}:mgmt` / `center:{id}:staff` groups & zero client-callable methods); edited `ServiceBookingEndpoints.cs` (post-commit notify strictly on new `201` branch); edited `Program.cs` (`AddSignalR`, `WorkshopStaffNotifications` policy, exact-path `access_token` extraction, `AllowCredentials()` on explicit origins, `MapHub("/hubs/workshop-notifications")`); created `Launch06SignalRNotificationTests.cs`.
+  - **Angular SCMS (`@microsoft/signalr` added):** Created `src/app/services/workshop-notifications.service.ts` (live-only session memory cap `20`, dedupe `100`, sound default `false`, bounded reconnect) & `workshop-notifications.service.spec.ts`; edited `app.layout.ts` (auth-scoped lifecycle), `app.topbar.ts` (bell, session badge, connection dot, mute toggle, Clear, role-safe links), `service-booking-detail.component.ts` (manual `Call Customer` `tel:` & `WhatsApp Customer` `wa.me/` links).
+  - **React Public Website:** Edited `src/services/appointmentService.js` (`getConfiguredWorkshopWhatsAppDigits`, `formatWhatsAppIstDateTime`, privacy-minimal `buildWorkshopWhatsAppUrl` omitting guest PII); edited `src/pages/Appointment.jsx` (single post-verified-receipt `window.open` attempt, explicit `Open WhatsApp` fallback link, safe unavailable notice when `VITE_WORKSHOP_WHATSAPP_NUMBER` unset).
+- **Verification Results:**
+  - **`.NET 10` Release Build & Full xUnit Suite (`127.0.0.1:5449`, `63|13|19`):** Build **`0 Warning(s), 0 Error(s)`**; **`171 / 171 PASS`** (`51s`, exit `0`), including `Launch06SignalRNotificationTests` (once on `201`, zero on `200`/`409`/`400`/`PATCH`, unauth `401`, customer `401/403`, Admin negotiate `200`, durable DB row when publish fails).
+  - **Angular Vitest & Build:** **`25 / 25` files (`126 / 126` tests, `6.42s`, exit `0`)**; `npm run build` **PASS** (exit `0`, zero new warnings).
+  - **React Builds:** default `npm run build` **PASS** (`428ms`); isolated E2E build w/ synthetic `VITE_WORKSHOP_WHATSAPP_NUMBER=919000009999` **PASS** (`259ms`).
+  - **4-Tier Live Playwright E2E (4 simultaneous real SignalR SCMS browser contexts + React):** `reactSubmitStatus=201` (`FWF-20261227-0001`), `whatsAppAttemptedOnce=true`, business target verified, zero guest PII in WhatsApp URL, fallback href matches, `observedDeliveryWindowMs=1831`; **`Admin: 1 new`** (sees ref & `Open →` link), **`Manager MAIN: 1 new`**, **`Manager SECONDARY: 0 new`** (cross-center isolation), **`Technician: 1 new`** (generic only, no ref/link), manual `tel:+919840887766` & `wa.me/919840887766` verified, reload resets bell to **`0 new`**, **`0` JS/`NG0100` errors**. External hosts (`us-assets.i.posthog.com`, `us.i.posthog.com`, `fonts.googleapis.com`) blocked at network boundary.
+  - **Screenshots Captured:** `scratch/launch06_shots/` (`react-whatsapp-receipt-1440.png`, `scms-bell-admin-1440.png`, `scms-detail-contact-1440.png`).
+- **Accepted Limitations & Carried-Forward Items:** Live-only best-effort delivery (offline/closed tabs miss alerts; no outbox/replay), single-instance in-memory SignalR groups (scale-out requires backplane/sticky-session plan), popup blockers may require manual `Open WhatsApp` click, real WhatsApp send/call NOT tested/NOT authorized, `D09` client photos pending, Launch 04 `In Progress`/`Completed` aggregate count gap, and Launch 03 edge tests (`9999`/day counter overflow, `429` exhaustion, DB restart persistence) carried to Launch 07.
+- **Gate Verdicts:** Post-commit ordering **GO** | Replay/duplicate prevention **GO** | SignalR transport/auth/isolation **GO** | Live bell/toast/sound UX **GO** | React WhatsApp handoff & fallback **GO (link only; real send NOT AUTHORIZED)** | Staff manual contact controls **GO (link only; real call/msg NOT AUTHORIZED)** | Contracts/schema/design/E2E **GO** | Roadmap & `D07` amendment **GO** | Production release **NO-GO / NOT AUTHORIZED**.
+- **Safety Boundaries:** Zero DB migrations, zero Neon/production access, zero real messages/calls, zero Meta Cloud API activation, zero Git commits/pushes/deployments.
+- **Next Recommended Action:** **STOP** before **Launch 07** (end-to-end testing & client UAT). Obtain owner approval before proceeding.
+
+---
+
+### Execution Log — Phase 1 Launch 07: E2E Testing, Summary Endpoint & Client UAT Prep (2026-12-27 IST)
+
+- **Task Name:** Launch 07 — Effective-Status Summary/Filter Enhancement, Edge & Recovery Verification, Client UAT Checklist & Release Readiness Package.
+- **Source State:** Backend (`Cycle-maintenance-Application`): `feature/phase-03-canonical-backend` @ `1108fac`; Angular SCMS (`cycle`): `resetpassword` @ `fc90d0c`; React (`freewheel-development`): `main` @ `61ef621`. Zero DB migrations or schema changes (`63|13|19`).
+- **Decisions Recorded:** Appended Section 10 dated amendment (`2026-12-27 IST`) to `docs/implementation-prompts/phase-1-website-launch/PHASE-1-LAUNCH-DECISIONS.md` (`GET /api/service-bookings/summary`, compatible `effectiveStatus` filter, continued fallback testing while `D09` photos pending).
+- **Files Created / Modified:**
+  - **Backend (`.NET 10`):** Edited `ServiceBookingCatalog.cs` (shared `EffectiveStatusSqlExpr`, `EffectiveStatuses`, `TryResolveEffectiveStatus`), `ServiceBookingEndpoints.cs` (`GET /api/service-bookings/summary`, `effectiveStatus` filter preserving legacy `status`, `400` on invalid/ambiguous combos); created `Launch07SummaryAndEdgeTests.cs`.
+  - **Angular SCMS:** Edited `service-booking.models.ts`, `service-booking.service.ts` (`getSummary()`), `service-bookings-list.component.ts` (all 6 live mutually exclusive effective-status cards, zero `"Needs aggregate API"` placeholders, `effectiveStatus` filter pills), `service-booking.service.spec.ts`.
+  - **Docs Created:** `docs/implementation-prompts/phase-1-website-launch/launch-07-client-uat-checklist.md` (`UAT-01`–`UAT-16`, blank client sign-off) & `launch-07-release-readiness-report.md` (Launch 08 handoff, redacted keys, rollback warnings).
+- **Verification Results (`127.0.0.1:5450`, `63|13|19`):**
+  - **`.NET 10` Release Build & Full xUnit (×2 consecutive runs):** Build **`0 Warning(s), 0 Error(s)`**; Run 1 **`173 / 173 PASS`** (`48.20s`, exit `0`), Run 2 **`173 / 173 PASS`** (`46.62s`, exit `0`).
+  - **Daily Counter `9999` Exhaustion & Rollover:** `FWF-...-9999` created (`201`), `10000` rejected safely (`503`), replay of `9999` returned `200`, next IST day rolled over to `0001`.
+  - **Real HTTP `429` Rate-Limit Exhaustion (`InquiryPolicy`):** `[201×10, 429]` verified live on `127.0.0.1:5297`.
+  - **PG16 Restart Persistence:** Stopped & restarted disposable PG16 `5450`; `/health/ready` recovered to `200` and `/api/service-bookings/summary` matched identically (`total=88`: `52+16+10+4+6=88`).
+  - **Angular Vitest & Build:** **`25 / 25` files (`127 / 127` tests, `5.52s`, exit `0`)**; `npm run build` **exit `0`**, zero new warnings.
+  - **Playwright Live Summary Verification:** **`initialGetCount=2`** (`GET /summary` + `GET ?effectiveStatus=Pending`), clicking `In Progress`/`Completed` fires **1 list GET** only (summary reused), `0px` mobile overflow, `0` JS/`NG0100` errors. Screenshots: `scratch/launch07_shots/` (`scms-l07-summary-1440.png`, `scms-l07-summary-390.png`).
+- **Gate Verdicts:** Summary/filter **GO** | Backend migration/edge/regression **GO (`173/173` ×2)** | 4-tier booking & PG16 restart **GO** | SignalR security **CONDITIONAL GO** (connect-time auth verified; mid-connection DB revocation re-check not implemented) | WhatsApp/call handoff **GO (link only)** | Visual/fallbacks **GO** (`D09` photos pending) | Client UAT **PENDING CLIENT SIGN-OFF** | Production release **NO-GO / NOT AUTHORIZED**.
+- **Safety Boundaries:** Zero DB migrations, zero Neon/production access, zero real messages/calls, zero Git commits/pushes/deployments.
+- **Next Recommended Action:** **STOP** before **Launch 08**. Complete client UAT sign-off (`launch-07-client-uat-checklist.md`), supply approved workshop photos (`D09`) and `VITE_WORKSHOP_WHATSAPP_NUMBER`, and obtain explicit owner approval before Launch 08 production operations.
+
+---
+
+### Execution Log — Phase 1 Launch 07.1: Active SignalR Security Gap Closure & Final Regression (2026-12-27 IST)
+
+- **Task Name:** Launch 07.1 — Active SignalR Authorization Remediation & Final Regression.
+- **Source State:** Backend (`Cycle-maintenance-Application`): `feature/phase-03-canonical-backend` @ `1108fac`; Angular SCMS (`cycle`): `resetpassword` @ `fc90d0c` (unchanged); React (`freewheel-development`): `main` @ `61ef621` (unchanged). Zero DB migrations (`63|13|19`).
+- **Files Created / Modified (Backend + Docs Only):**
+  - Modified `Cycle App/Cycle App/Features/ServiceBookings/WorkshopNotificationsHub.cs` (added thread-safe in-process `WorkshopConnectionRegistry`, per-connection minimal metadata, batched dispatch-time canonical DB revalidation for `ServiceCenters.IsActive`/`Users.IsActive`/`DeletedAt`/`TokenVersion`/exact `SetEquals(dbRoles, jwtRoles)`/`UserServiceCenters`, `ExpiresAtUtc <= nowUtc` pruning, `Clients.Clients(ids)` mutually exclusive dispatch, fail-closed error handling, zero static group broadcasts).
+  - Modified `Cycle App/Cycle App/Program.cs` (registered `WorkshopConnectionRegistry` singleton, set `CloseOnAuthenticationExpiration = true` on `MapHub("/hubs/workshop-notifications")`).
+  - Created `Cycle App/Cycle App.Tests/Launch071ActiveSignalRSecurityTests.cs`.
+  - Created `docs/implementation-prompts/phase-1-website-launch/launch-07.1-security-and-regression-report.md`; updated `launch-07-release-readiness-report.md` SignalR gate to **GO**.
+- **Verification Results (`127.0.0.1:5451`, `63|13|19`):**
+  - **`.NET 10` Release Build:** **`0 Warning(s), 0 Error(s)`** (`2.11s`).
+  - **Full `.NET 10` xUnit Suite (×2 consecutive runs):** Run 1 **`174 / 174 PASS`**, Run 2 **`174 / 174 PASS`** (`RUN1_EXIT=0`, `RUN2_EXIT=0`).
+  - **Live 7-Client Real WebSocket Proof (`@microsoft/signalr` on `127.0.0.1:5298`):** Before revocation `FWF-20261227-0001`: `admin=1, deact=1, revoke=1, demote=1, center=1, tech=1 (no ref/id), other=0`. After live PG16 revocation on SAME open connections `FWF-20261227-0002`: `admin=1, tech=1, deact=0, revoke=0, demote=0, center=0, other=0`. Replay `200` → `0` extra events. Revoked reconnect denied.
+- **Gate Verdicts:** Active deactivation/`TokenVersion`/JWT expiry/role/center/multi-tab/fail-closed SignalR **GO** | Full `.NET` xUnit **GO (`174/174` ×2)** | Photography (`D09`) **PENDING CLIENT ASSETS** | Client UAT **PENDING CLIENT SIGN-OFF** | Manual WhatsApp/phone **GO (link only)** | Production release **NO-GO / NOT AUTHORIZED**.
+- **Safety Boundaries:** Zero DB migrations, zero Neon/production access, zero real messages/calls, zero Git commits/pushes/deployments.
+- **Next Recommended Action:** **STOP** before **Launch 08**. Complete client UAT sign-off, supply `D09` photos and `VITE_WORKSHOP_WHATSAPP_NUMBER`, and obtain explicit owner authorization before any Launch 08 production operations.
