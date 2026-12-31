@@ -234,7 +234,9 @@ public class Phase12BillingInvoicesAndPaymentsTests : IClassFixture<ApiIntegrati
         var pdfText = Encoding.ASCII.GetString(await pdfResp.Content.ReadAsByteArrayAsync());
         Assert.StartsWith("%PDF-1.4", pdfText);
         Assert.Contains(issued.InvoiceNumber, pdfText);
-        Assert.Contains("1150.00", pdfText);
+        Assert.Contains("1,150.00", pdfText);
+        Assert.Contains("GRAND TOTAL", pdfText);
+        Assert.Contains("AMOUNT IN WORDS", pdfText);
 
         var receiptResp = await client.SendAsync(AuthRequest(HttpMethod.Get, $"/api/invoices/{draftInv.Id}/receipt", adminToken));
         Assert.Equal(HttpStatusCode.OK, receiptResp.StatusCode);

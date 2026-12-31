@@ -58,7 +58,7 @@ public class GetInvoicePdfEndpoint : EndpointWithoutRequest
         var safeNumber = string.Concat(data.InvoiceNumber.Where(c => char.IsLetterOrDigit(c) || c == '-' || c == '_'));
         if (string.IsNullOrEmpty(safeNumber)) safeNumber = "invoice";
 
-        await Send.BytesAsync(pdfBytes, $"invoice-{safeNumber}.pdf", "application/pdf", cancellation: ct);
+        await Send.BytesAsync(pdfBytes, $"FreeWheel-Factory-Invoice-{safeNumber}.pdf", "application/pdf", cancellation: ct);
     }
 }
 
@@ -73,45 +73,99 @@ internal static class InvoiceDocumentLoader
 
         const string sql = """
             SELECT
-                InvoiceNumber,
-                InvoiceStatus,
-                COALESCE(IssuedAt, CreatedAt) AS Date,
-                ServiceCenterName,
-                ServiceCenterAddress,
-                ServiceCenterPhone,
-                CustomerName,
-                CustomerPhone,
-                BicycleSnapshot,
-                SubTotal,
-                DiscountAmount,
-                TotalTaxAmount,
-                GrandTotal,
-                AdvanceAppliedAmount,
-                PaidAmount,
-                DueAmount,
-                Notes
-            FROM public.Invoices
-            WHERE Id = @Id;
+                i.InvoiceNumber,
+                i.InvoiceStatus,
+                i.PaymentStatus,
+                COALESCE(i.IssuedAt, i.CreatedAt) AS Date,
+                i.ServiceCenterName,
+                i.ServiceCenterAddress,
+                i.ServiceCenterPhone,
+                i.ServiceCenterGstin,
+                i.ServiceCenterStateCode,
+                i.CustomerName,
+                i.CustomerPhone,
+                i.CustomerEmail,
+                i.CustomerAddress,
+                i.CustomerGstin,
+                i.BicycleSnapshot,
+                t.TicketNumber,
+                i.TaxMode,
+                i.SubTotal,
+                i.DiscountAmount,
+                i.TaxableAmount,
+                i.CgstAmount,
+                i.SgstAmount,
+                i.IgstAmount,
+                i.TotalTaxAmount,
+                i.GrandTotal,
+                i.AdvanceAppliedAmount,
+                i.PaidAmount,
+                i.DueAmount,
+                i.Notes
+            FROM public.Invoices i
+            INNER JOIN public.Tickets t ON t.Id = i.TicketId
+            WHERE i.Id = @Id;
 
             SELECT
                 ItemType,
                 Description,
+                HsnSacCode,
                 Quantity,
                 UnitPrice,
                 DiscountAmount,
                 TaxableValue,
+                GstRate,
+                CgstAmount,
+                SgstAmount,
+                IgstAmount,
                 (CgstAmount + SgstAmount + IgstAmount) AS TaxAmount,
                 TotalAmount
             FROM public.InvoiceItems
             WHERE InvoiceId = @Id
             ORDER BY Id ASC;
+
+            SELECT
+                PaymentMethod,
+                Amount,
+                PaymentStatus,
+                PaidAt,
+                TransactionReference,
+                Notes
+            FROM public.Payments
+            WHERE InvoiceId = @Id
+            ORDER BY PaidAt ASC, Id ASC;
             """;
 
         using var multi = await connection.QueryMultipleAsync(new CommandDefinition(sql, new { Id = invoiceId }, cancellationToken: ct));
         var header = await multi.ReadSingleOrDefaultAsync<HeaderRow>();
         if (header is null) return null;
 
-        var items = (await multi.ReadAsync<WorkshopInvoicePdfBuilder.PdfInvoiceLine>()).ToList();
+        var items = (await multi.ReadAsync<ItemRow>())
+            .Select(i => new WorkshopInvoicePdfBuilder.PdfInvoiceLine(
+                i.ItemType,
+                i.Description,
+                i.Quantity,
+                i.UnitPrice,
+                i.DiscountAmount,
+                i.TaxableValue,
+                i.TaxAmount,
+                i.TotalAmount,
+                i.HsnSacCode,
+                i.GstRate,
+                i.CgstAmount,
+                i.SgstAmount,
+                i.IgstAmount))
+            .ToList();
+
+        var payments = (await multi.ReadAsync<PaymentRow>())
+            .Select(p => new WorkshopInvoicePdfBuilder.PdfPaymentEntry(
+                p.PaymentMethod,
+                p.Amount,
+                p.PaymentStatus,
+                p.PaidAt,
+                p.TransactionReference,
+                p.Notes))
+            .ToList();
 
         return new WorkshopInvoicePdfBuilder.PdfInvoiceData(
             header.InvoiceNumber,
@@ -131,27 +185,79 @@ internal static class InvoiceDocumentLoader
             header.PaidAmount,
             header.DueAmount,
             header.Notes,
-            items);
+            items,
+            CustomerEmail: header.CustomerEmail,
+            CustomerAddress: header.CustomerAddress,
+            CustomerGstin: header.CustomerGstin,
+            ServiceCenterGstin: header.ServiceCenterGstin,
+            ServiceCenterStateCode: header.ServiceCenterStateCode,
+            TicketNumber: header.TicketNumber,
+            PaymentStatus: header.PaymentStatus,
+            TaxMode: header.TaxMode,
+            TaxableAmount: header.TaxableAmount,
+            CgstAmount: header.CgstAmount,
+            SgstAmount: header.SgstAmount,
+            IgstAmount: header.IgstAmount,
+            Payments: payments);
     }
 
     private sealed class HeaderRow
     {
         public string InvoiceNumber { get; set; } = string.Empty;
         public string InvoiceStatus { get; set; } = string.Empty;
+        public string? PaymentStatus { get; set; }
         public DateTimeOffset Date { get; set; }
         public string ServiceCenterName { get; set; } = string.Empty;
         public string ServiceCenterAddress { get; set; } = string.Empty;
         public string ServiceCenterPhone { get; set; } = string.Empty;
+        public string? ServiceCenterGstin { get; set; }
+        public string? ServiceCenterStateCode { get; set; }
         public string CustomerName { get; set; } = string.Empty;
         public string CustomerPhone { get; set; } = string.Empty;
+        public string? CustomerEmail { get; set; }
+        public string? CustomerAddress { get; set; }
+        public string? CustomerGstin { get; set; }
         public string? BicycleSnapshot { get; set; }
+        public string? TicketNumber { get; set; }
+        public string? TaxMode { get; set; }
         public decimal SubTotal { get; set; }
         public decimal DiscountAmount { get; set; }
+        public decimal TaxableAmount { get; set; }
+        public decimal CgstAmount { get; set; }
+        public decimal SgstAmount { get; set; }
+        public decimal IgstAmount { get; set; }
         public decimal TotalTaxAmount { get; set; }
         public decimal GrandTotal { get; set; }
         public decimal AdvanceAppliedAmount { get; set; }
         public decimal PaidAmount { get; set; }
         public decimal DueAmount { get; set; }
+        public string? Notes { get; set; }
+    }
+
+    private sealed class ItemRow
+    {
+        public string ItemType { get; set; } = string.Empty;
+        public string Description { get; set; } = string.Empty;
+        public string? HsnSacCode { get; set; }
+        public int Quantity { get; set; }
+        public decimal UnitPrice { get; set; }
+        public decimal DiscountAmount { get; set; }
+        public decimal TaxableValue { get; set; }
+        public decimal GstRate { get; set; }
+        public decimal CgstAmount { get; set; }
+        public decimal SgstAmount { get; set; }
+        public decimal IgstAmount { get; set; }
+        public decimal TaxAmount { get; set; }
+        public decimal TotalAmount { get; set; }
+    }
+
+    private sealed class PaymentRow
+    {
+        public string PaymentMethod { get; set; } = string.Empty;
+        public decimal Amount { get; set; }
+        public string PaymentStatus { get; set; } = string.Empty;
+        public DateTimeOffset PaidAt { get; set; }
+        public string? TransactionReference { get; set; }
         public string? Notes { get; set; }
     }
 }
