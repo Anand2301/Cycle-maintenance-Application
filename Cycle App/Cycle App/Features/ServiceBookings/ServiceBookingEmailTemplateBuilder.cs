@@ -8,7 +8,7 @@ public sealed record ServiceBookingEmailRecord(
     Guid Id,
     string BookingReference,
     string Status,
-    DateTimeOffset CreatedAt,
+    DateTime CreatedAt,
     string Name,
     string PhoneNumber,
     string? Email,
@@ -18,7 +18,7 @@ public sealed record ServiceBookingEmailRecord(
     string ServicePackageCode,
     string ServicePackageName,
     DateOnly PreferredDate,
-    TimeSpan PreferredTime,
+    TimeOnly PreferredTime,
     string? IssueNotes);
 
 public sealed record ServiceBookingEmailContent(
@@ -34,10 +34,15 @@ public static class ServiceBookingEmailTemplateBuilder
     {
         var subject = $"New Service Booking | FreeWheel Factory | {SanitizeHeaderValue(booking.BookingReference)}";
 
-        var createdIst = TimeZoneInfo.ConvertTime(booking.CreatedAt, ResolveIstTimeZone());
+        var createdUtc = booking.CreatedAt.Kind == DateTimeKind.Utc
+            ? booking.CreatedAt
+            : booking.CreatedAt.Kind == DateTimeKind.Local
+                ? booking.CreatedAt.ToUniversalTime()
+                : DateTime.SpecifyKind(booking.CreatedAt, DateTimeKind.Utc);
+        var createdIst = TimeZoneInfo.ConvertTimeFromUtc(createdUtc, ResolveIstTimeZone());
         var submittedAtIst = createdIst.ToString("dd MMMM yyyy, hh:mm tt", CultureInfo.InvariantCulture) + " IST";
         var preferredDateStr = booking.PreferredDate.ToString("dd MMMM yyyy", CultureInfo.InvariantCulture);
-        var preferredTimeDt = booking.PreferredDate.ToDateTime(TimeOnly.FromTimeSpan(booking.PreferredTime));
+        var preferredTimeDt = booking.PreferredDate.ToDateTime(booking.PreferredTime);
         var preferredTimeIst = preferredTimeDt.ToString("hh:mm tt", CultureInfo.InvariantCulture) + " IST";
 
         var scmsUrl = BuildSafeScmsDashboardUrl(scmsBaseUrl);

@@ -277,42 +277,74 @@ public sealed class ServiceBookingEmailDispatcher : BackgroundService
         var processed = 0;
         foreach (var item in claimed)
         {
-            var booking = await _repo.LoadBookingSnapshotAsync(item.BookingRequestId, ct);
-            if (booking is null)
+            try
             {
-                await _repo.RecordFailureAsync(
-                    item.Id,
-                    item.ProcessingToken,
-                    item.AttemptCount,
-                    _settings.MaxAttempts,
-                    isTransient: false,
-                    sanitizedError: "Referenced booking record not found",
-                    retryAfter: null,
-                    _timeProvider.GetUtcNow(),
-                    ct);
-                continue;
-            }
+                var booking = await _repo.LoadBookingSnapshotAsync(item.BookingRequestId, ct);
+                if (booking is null)
+                {
+                    await _repo.RecordFailureAsync(
+                        item.Id,
+                        item.ProcessingToken,
+                        item.AttemptCount,
+                        _settings.MaxAttempts,
+                        isTransient: false,
+                        sanitizedError: "Referenced booking record not found",
+                        retryAfter: null,
+                        _timeProvider.GetUtcNow(),
+                        ct);
+                    continue;
+                }
 
-            var content = ServiceBookingEmailTemplateBuilder.Build(booking, _frontendSettings.BaseUrl);
-            var result = await _transport.SendAsync(item.Id, content, ct);
+                var content = ServiceBookingEmailTemplateBuilder.Build(booking, _frontendSettings.BaseUrl);
+                var result = await _transport.SendAsync(item.Id, content, ct);
 
-            if (result.Succeeded)
-            {
-                await _repo.MarkSentAsync(item.Id, item.ProcessingToken, result.ProviderMessageId, _timeProvider.GetUtcNow(), ct);
-                processed++;
+                if (result.Succeeded)
+                {
+                    await _repo.MarkSentAsync(item.Id, item.ProcessingToken, result.ProviderMessageId, _timeProvider.GetUtcNow(), ct);
+                    processed++;
+                }
+                else
+                {
+                    await _repo.RecordFailureAsync(
+                        item.Id,
+                        item.ProcessingToken,
+                        item.AttemptCount,
+                        _settings.MaxAttempts,
+                        result.IsTransientFailure,
+                        result.SanitizedError ?? "Provider rejected email",
+                        result.RetryAfter,
+                        _timeProvider.GetUtcNow(),
+                        ct);
+                }
             }
-            else
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                await _repo.RecordFailureAsync(
-                    item.Id,
-                    item.ProcessingToken,
-                    item.AttemptCount,
-                    _settings.MaxAttempts,
-                    result.IsTransientFailure,
-                    result.SanitizedError ?? "Provider rejected email",
-                    result.RetryAfter,
-                    _timeProvider.GetUtcNow(),
-                    ct);
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(
+                    "Unexpected error processing booking email outbox item | OutboxId={OutboxId} ErrorType={ErrorType}",
+                    item.Id, ex.GetType().Name);
+                try
+                {
+                    await _repo.RecordFailureAsync(
+                        item.Id,
+                        item.ProcessingToken,
+                        item.AttemptCount,
+                        _settings.MaxAttempts,
+                        isTransient: true,
+                        sanitizedError: $"Unexpected dispatcher error ({ex.GetType().Name})",
+                        retryAfter: null,
+                        _timeProvider.GetUtcNow(),
+                        ct);
+                }
+                catch (Exception recordEx)
+                {
+                    _logger.LogError(
+                        "Failed to record outbox failure state | OutboxId={OutboxId} ErrorType={ErrorType}",
+                        item.Id, recordEx.GetType().Name);
+                }
             }
         }
 

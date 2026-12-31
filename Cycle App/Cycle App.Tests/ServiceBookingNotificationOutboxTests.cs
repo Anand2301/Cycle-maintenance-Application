@@ -44,7 +44,7 @@ public class ServiceBookingNotificationOutboxTests
             Guid.NewGuid(),
             "FWF-20270110-0001",
             "Pending",
-            new DateTimeOffset(2027, 1, 10, 5, 0, 0, TimeSpan.Zero),
+            new DateTime(2027, 1, 10, 5, 0, 0, DateTimeKind.Utc),
             "கார்த்திக் <script>alert(1)</script>",
             "+919876543210",
             "rider@example.com",
@@ -54,7 +54,7 @@ public class ServiceBookingNotificationOutboxTests
             "srv-02",
             "Premium Complete Service",
             new DateOnly(2027, 1, 15),
-            new TimeSpan(10, 30, 0),
+            new TimeOnly(10, 30),
             "Line 1\nபின்புற பிரேக் சத்தம் <b>bold</b>");
 
         var content = ServiceBookingEmailTemplateBuilder.Build(full, "https://scms.example.com");
@@ -201,5 +201,109 @@ public class ServiceBookingNotificationOutboxTests
 
         // Cleanup synthetic outbox row (ServiceBookingRequests prohibits physical deletes by trigger)
         await conn.ExecuteAsync("DELETE FROM public.ServiceBookingNotificationOutbox WHERE BookingRequestId = @Id;", new { Id = bookingId });
+    }
+
+    [Fact]
+    public async Task Dispatcher_MaterializesPersistedBooking_FullAndNullable_AndDispatchesViaMockResend()
+    {
+        var cs = TestEnvironmentHelper.LoadTestConnectionString();
+        var factory = new TestDbFactory(cs);
+        var repo = new ServiceBookingNotificationOutboxRepository(factory);
+
+        await using var conn = await factory.CreateOpenConnectionAsync();
+        var centerId = await conn.QuerySingleAsync<Guid>("SELECT Id FROM public.ServiceCenters WHERE Code = 'MAIN';");
+        var fullId = Guid.NewGuid();
+        var minId = Guid.NewGuid();
+        var refBase = Random.Shared.Next(5000, 9990);
+        const string fp = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+
+        await conn.ExecuteAsync("""
+            INSERT INTO public.ServiceBookingRequests (
+                Id, BookingReference, ServiceCenterId, Source, Name, PhoneNumber, Email, Address,
+                BicycleType, BicycleModel, ServicePackageCode, ServicePackageName,
+                PreferredDate, PreferredTime, IssueNotes, Status, IdempotencyKey, RequestFingerprint
+            ) VALUES (
+                @Id, @Ref, @CenterId, 'Website', 'கார்த்திக்', '+919876543210', 'full@example.com', '456 Main Rd',
+                'Mountain Bike (MTB)', 'Trek Marlin 7', 'srv-02', 'Premium Complete Service',
+                DATE '2027-02-15', TIME '10:30:00', 'Line 1' || E'\n' || 'Rear brake squeak', 'Pending', @Key, @Fp
+            );
+            """, new { Id = fullId, Ref = $"FWF-20270215-{refBase:D4}", CenterId = centerId, Key = $"mat-full-{fullId:N}", Fp = fp });
+
+        await conn.ExecuteAsync("""
+            INSERT INTO public.ServiceBookingRequests (
+                Id, BookingReference, ServiceCenterId, Source, Name, PhoneNumber,
+                BicycleType, ServicePackageCode, ServicePackageName,
+                PreferredDate, PreferredTime, Status, IdempotencyKey, RequestFingerprint
+            ) VALUES (
+                @Id, @Ref, @CenterId, 'Website', 'Minimal Rider', '+919876543211',
+                'Road Bike', 'srv-01', 'General Bicycle Service',
+                DATE '2027-02-16', TIME '14:15:00', 'Pending', @Key, @Fp
+            );
+            """, new { Id = minId, Ref = $"FWF-20270215-{refBase + 1:D4}", CenterId = centerId, Key = $"mat-min-{minId:N}", Fp = fp });
+
+        var now = DateTimeOffset.UtcNow;
+        await using (var tx = await conn.BeginTransactionAsync())
+        {
+            await ServiceBookingNotificationOutboxRepository.EnqueueWorkshopEmailAsync(conn, tx, fullId, now, CancellationToken.None);
+            await ServiceBookingNotificationOutboxRepository.EnqueueWorkshopEmailAsync(conn, tx, minId, now, CancellationToken.None);
+            await tx.CommitAsync();
+        }
+
+        // Direct Dapper/Npgsql materialization check for both full and nullable rows
+        var fullLoaded = await repo.LoadBookingSnapshotAsync(fullId, CancellationToken.None);
+        Assert.NotNull(fullLoaded);
+        Assert.Equal(DateTimeKind.Utc, fullLoaded!.CreatedAt.Kind);
+        Assert.Equal(new TimeOnly(10, 30), fullLoaded.PreferredTime);
+        Assert.Equal("Trek Marlin 7", fullLoaded.BicycleModel);
+        Assert.Equal("full@example.com", fullLoaded.Email);
+
+        var minLoaded = await repo.LoadBookingSnapshotAsync(minId, CancellationToken.None);
+        Assert.NotNull(minLoaded);
+        Assert.Null(minLoaded!.Email);
+        Assert.Null(minLoaded.Address);
+        Assert.Null(minLoaded.BicycleModel);
+        Assert.Null(minLoaded.IssueNotes);
+        Assert.Equal(new TimeOnly(14, 15), minLoaded.PreferredTime);
+
+        var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"id\":\"msg_e2e_ok\"}", Encoding.UTF8, "application/json")
+        });
+        var emailSettings = Options.Create(new BookingEmailSettings
+        {
+            Enabled = true,
+            Provider = "Resend",
+            ApiKey = "re_test_key",
+            SenderEmail = "bookings@verified.example.com",
+            SenderName = "FreeWheel Factory",
+            WorkshopAddress = "workshop@example.com",
+            DispatcherEnabled = true,
+            BatchSize = 10,
+            MaxAttempts = 5,
+            ProcessingLeaseSeconds = 120
+        });
+        var transport = new ResendBookingEmailTransport(new HttpClient(handler), emailSettings, NullLogger<ResendBookingEmailTransport>.Instance);
+        var dispatcher = new ServiceBookingEmailDispatcher(
+            repo,
+            transport,
+            emailSettings,
+            Options.Create(new FrontendSettings { BaseUrl = "https://scms.example.com" }),
+            TimeProvider.System,
+            NullLogger<ServiceBookingEmailDispatcher>.Instance);
+
+        var sentCount = await dispatcher.ProcessOnceAsync(CancellationToken.None);
+        Assert.True(sentCount >= 2);
+
+        var statuses = (await conn.QueryAsync<string>(
+            "SELECT Status FROM public.ServiceBookingNotificationOutbox WHERE BookingRequestId = ANY(@Ids);",
+            new { Ids = new[] { fullId, minId } })).ToList();
+        Assert.Equal(2, statuses.Count);
+        Assert.All(statuses, s => Assert.Equal("Sent", s));
+
+        // Second pass must send ZERO duplicates
+        var secondCount = await dispatcher.ProcessOnceAsync(CancellationToken.None);
+        Assert.Equal(0, secondCount);
+
+        await conn.ExecuteAsync("DELETE FROM public.ServiceBookingNotificationOutbox WHERE BookingRequestId = ANY(@Ids);", new { Ids = new[] { fullId, minId } });
     }
 }

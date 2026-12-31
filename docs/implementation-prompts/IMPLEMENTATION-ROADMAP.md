@@ -1720,3 +1720,16 @@ Include the roadmap update in the final execution report, with its exact path. D
   - `1440×900` & `390×844` visual screenshots captured cleanly (`390×844` visual PASS; JS eval skipped due to prompt timeout): **PASS (Visual)**
 - **Verdict:** **GO for Owner Manual Deployment** (Resend provisioning + Neon migration + Render repo confirm + Netlify env vars).
 - **Safety Boundaries:** Zero production access, zero real emails/WhatsApp sends, zero commits/pushes/deployments, `CycleMaintenance.Phase1.Api` untouched. All temporary processes & PG16 cleaned up.
+
+
+---
+
+### Bug Fix Log — Production Service Booking Email Dapper Materialization (2026-12-31 IST)
+
+- **Root Cause:** Positional record `ServiceBookingEmailRecord` declared `DateTimeOffset CreatedAt` and `TimeSpan PreferredTime`, while Npgsql 10 returns `DateTime` (UTC) for `TIMESTAMPTZ` and `TimeOnly` for `TIME WITHOUT TIME ZONE`. Dapper threw `InvalidOperationException` in `LoadBookingSnapshotAsync()` before Resend was contacted.
+- **Fix Applied (`Cycle-maintenance-Application` only; `CycleMaintenance.Phase1.Api` untouched):**
+  - `Features/ServiceBookings/ServiceBookingEmailTemplateBuilder.cs`: changed `CreatedAt` → `DateTime` (explicitly converted to UTC → IST) and `PreferredTime` → `TimeOnly`.
+  - `Features/ServiceBookings/ServiceBookingEmailDispatcher.cs`: wrapped each claimed item in a per-notification `try/catch` that calls `RecordFailureAsync(...)` with sanitized exception type (zero PII logged) so unexpected exceptions cannot strand rows in `Processing`.
+  - `Cycle App.Tests/ServiceBookingNotificationOutboxTests.cs`: added `Dispatcher_MaterializesPersistedBooking_FullAndNullable_AndDispatchesViaMockResend` covering real Dapper/Npgsql materialization (full Tamil/Unicode + nullable fields), mock Resend dispatch, `Sent` status, and zero duplicates on second poll.
+- **Verification:** Release build **`0 Warning(s), 0 Error(s)`** | Full backend xUnit suite vs PG16 `64|14|19`: **`179 / 179 PASS`** (`50 s`).
+- **Safety:** Zero schema changes/migrations, zero React/Angular changes, zero production DB access, zero commits/pushes/deployments, zero manual resets performed.
