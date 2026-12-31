@@ -62,3 +62,27 @@ services:
         value: Cycle Maintenance
       - key: WhatsApp__ServiceCenterNumber
         sync: false
+      - key: BookingEmail__Enabled
+        value: "false"
+      - key: BookingEmail__Provider
+        value: Resend
+      - key: BookingEmail__ApiKey
+        sync: false # Owner sets Resend HTTPS API key in Render dashboard
+      - key: BookingEmail__SenderEmail
+        sync: false # Verified Resend sender address
+      - key: BookingEmail__SenderName
+        value: FreeWheel Factory
+      - key: BookingEmail__WorkshopAddress
+        sync: false # Approved workshop recipient email (set in Render dashboard)
+      - key: BookingEmail__DispatcherEnabled
+        value: "true"
+      - key: BookingEmail__PollingIntervalSeconds
+        value: "15"
+      - key: BookingEmail__BatchSize
+        value: "10"
+      - key: BookingEmail__MaxAttempts
+        value: "5"
+      - key: BookingEmail__HttpTimeoutSeconds
+        value: "15"
+      - key: BookingEmail__ProcessingLeaseSeconds
+        value: "120"

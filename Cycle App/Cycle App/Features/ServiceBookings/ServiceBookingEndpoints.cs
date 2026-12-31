@@ -252,6 +252,10 @@ public sealed class CreateServiceBookingEndpoint : Endpoint<CreateServiceBooking
             new { BookingId = bookingId, Details = $"Package {packageCode} requested for {preferredDate:yyyy-MM-dd} {preferredTime:HH:mm} IST." },
             transaction: tx, cancellationToken: ct));
 
+        // Gate B: atomically enqueue durable workshop email notification (no PII duplicated, no HTTP call in tx).
+        await ServiceBookingNotificationOutboxRepository.EnqueueWorkshopEmailAsync(
+            conn, tx, bookingId, _timeProvider.GetUtcNow(), ct);
+
         await tx.CommitAsync(ct);
 
         _logger.LogInformation(

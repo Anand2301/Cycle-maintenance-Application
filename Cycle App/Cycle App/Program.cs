@@ -211,6 +211,23 @@ builder.Services.AddSignalR();
 builder.Services.AddSingleton<CycleMaintenance.Features.ServiceBookings.WorkshopConnectionRegistry>();
 builder.Services.AddSingleton<CycleMaintenance.Features.ServiceBookings.IServiceBookingLiveNotifier, CycleMaintenance.Features.ServiceBookings.SignalRServiceBookingLiveNotifier>();
 
+// Durable Service Booking Email Outbox & Resend HTTPS Transport (Gate B)
+builder.Services.Configure<CycleMaintenance.Features.ServiceBookings.BookingEmailSettings>(
+    builder.Configuration.GetSection(CycleMaintenance.Features.ServiceBookings.BookingEmailSettings.SectionName));
+var bookingEmailSettings = builder.Configuration
+    .GetSection(CycleMaintenance.Features.ServiceBookings.BookingEmailSettings.SectionName)
+    .Get<CycleMaintenance.Features.ServiceBookings.BookingEmailSettings>()
+    ?? new CycleMaintenance.Features.ServiceBookings.BookingEmailSettings();
+bookingEmailSettings.Validate();
+builder.Services.AddSingleton<CycleMaintenance.Features.ServiceBookings.ServiceBookingNotificationOutboxRepository>();
+builder.Services.AddHttpClient<
+    CycleMaintenance.Features.ServiceBookings.IServiceBookingEmailTransport,
+    CycleMaintenance.Features.ServiceBookings.ResendBookingEmailTransport>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(bookingEmailSettings.HttpTimeoutSeconds, 3, 60));
+});
+builder.Services.AddHostedService<CycleMaintenance.Features.ServiceBookings.ServiceBookingEmailDispatcher>();
+
 // JWT Authentication
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)

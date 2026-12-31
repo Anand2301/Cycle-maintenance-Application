@@ -1662,3 +1662,61 @@ Include the roadmap update in the final execution report, with its exact path. D
 - **Gate Verdicts:** Active deactivation/`TokenVersion`/JWT expiry/role/center/multi-tab/fail-closed SignalR **GO** | Full `.NET` xUnit **GO (`174/174` ×2)** | Photography (`D09`) **PENDING CLIENT ASSETS** | Client UAT **PENDING CLIENT SIGN-OFF** | Manual WhatsApp/phone **GO (link only)** | Production release **NO-GO / NOT AUTHORIZED**.
 - **Safety Boundaries:** Zero DB migrations, zero Neon/production access, zero real messages/calls, zero Git commits/pushes/deployments.
 - **Next Recommended Action:** **STOP** before **Launch 08**. Complete client UAT sign-off, supply `D09` photos and `VITE_WORKSHOP_WHATSAPP_NUMBER`, and obtain explicit owner authorization before any Launch 08 production operations.
+
+
+---
+
+### Execution Log — Phase 1 Gate B/C/D: Service Booking Email Outbox (Resend HTTPS) & Consented WhatsApp Handoff (2026-12-31 IST)
+
+- **Authoritative Backend Target:** `Cycle-maintenance-Application` (`origin: https://github.com/Anand2301/Cycle-maintenance-Application.git` @ `e97573c`). `CycleMaintenance.Phase1.Api` and its client delivery ZIP were **not modified**.
+- **Additive Migration Created (Local Rehearsal Only — NOT Applied to Neon):**
+  - Forward: `Cycle App/Cycle App/Data/Migrations/20261231_01_R631_ServiceBookingNotificationOutbox.sql` (`SHA-256: df1f6b6a9abdeea9ec0ba2ed28ccf15d1703d7622112ab445e7f17ef4e4c797d`)
+  - Rollback: `Cycle App/Cycle App/Data/Migrations/20261231_01_R631_ServiceBookingNotificationOutbox_Rollback.sql`
+  - Rehearsal (isolated PG16 `127.0.0.1:5456`): **`63|13|19` → forward `64|14|19` → rollback `63|13|19` → reapply `64|14|19`**.
+- **Backend Files Created / Modified:**
+  - `Features/ServiceBookings/ServiceBookingEmailSettings.cs` (`BookingEmailSettings` + `ResendBookingEmailTransport` using `https://api.resend.com/emails`, Bearer auth, `Idempotency-Key: service-booking-email/{OutboxId}`, `Retry-After`, sanitized error classification, zero PII/secret logging).
+  - `Features/ServiceBookings/ServiceBookingEmailTemplateBuilder.cs` (HTML + plain-text email, `WebUtility.HtmlEncode`, `BicycleModel`, persisted `ServicePackageName` snapshot, Tamil/Unicode & multiline preservation, optional-field omission, SCMS link).
+  - `Features/ServiceBookings/ServiceBookingEmailDispatcher.cs` (`ServiceBookingNotificationOutboxRepository` with `FOR UPDATE SKIP LOCKED` + lease recovery + `ProcessingToken` fencing + backoff `30s/2m/10m/30m`, and `ServiceBookingEmailDispatcher` `BackgroundService`).
+  - `Features/ServiceBookings/ServiceBookingEndpoints.cs` (atomic outbox insert inside booking tx; zero changes to `{ bookingReference, status, message }` contract; existing SignalR dispatch preserved).
+  - `Program.cs` (DI wiring & safe conditional validation; existing SMTP `EmailService` untouched).
+  - `Cycle App/render.yaml.example` (placeholder `BookingEmail__*` env vars; zero real secrets/emails).
+  - `Cycle App.Tests/ServiceBookingNotificationOutboxTests.cs`.
+- **React Files Modified (`freewheel-development/freewheel-frontend-demo/`):**
+  - `src/services/appointmentService.js` (extended `buildWorkshopWhatsAppUrl()` with consent-gated full vs privacy-minimal message, `BicycleModel`, Tamil/Unicode/multiline, single `encodeURIComponent`, validated `https://wa.me/` host).
+  - `src/pages/Appointment.jsx` (optional unchecked WhatsApp PII consent checkbox, frozen consent snapshot, detached synchronous `about:blank` tab reservation with `opener = null` + cleanup on failure + manual fallback button).
+- **Verification Results:**
+  - **Backend Release Build:** `0 Warning(s), 0 Error(s)`.
+  - **Targeted xUnit Suite (`ServiceBookingNotificationOutboxTests`, `Launch03ServiceBookingTests`, `Launch071ActiveSignalRSecurityTests` vs PG16 `64|14|19`):** **`7 / 7 PASS`** (`711 ms`).
+  - **React Production Build (`npm run build`):** **PASS** (`478 ms`, `0` errors).
+  - **React WhatsApp URL Logic Check:** **`REACT_WHATSAPP_UNIT_CHECKS=PASS`**.
+- **Gate Verdicts:** Gate B Implementation **GO** | Gate C Local Verification **GO** *(targeted suite + rehearsal; full 178-test suite & browser E2E not run in this pass)* | Gate D Production Readiness **GO (Manual Runbook Prepared)** | Production Deployment **NOT EXECUTED**.
+- **Safety Boundaries:** Zero Neon/production access, zero production migrations, zero real emails/WhatsApp sends, zero Git commits/pushes/deployments, `CycleMaintenance.Phase1.Api` untouched.
+
+
+---
+
+### Execution Log — Phase 1 Gate C.1: Mandatory Regression & Final Local Release Certification (2026-12-31 IST)
+
+- **Migration SHA-256 Confirmed:** `20261231_01_R631_ServiceBookingNotificationOutbox.sql` = `df1f6b6a9abdeea9ec0ba2ed28ccf15d1703d7622112ab445e7f17ef4e4c797d` (**exact match**; PG16 baseline **`64 | 14 | 19`**).
+- **Local Git Remotes Verified:** `feature/phase-03-canonical-backend` @ `e97573c` → `origin https://github.com/Anand2301/Cycle-maintenance-Application.git` *(exact Render-connected repo/fork cannot be confirmed without accessing Render production — manual deployment prerequisite)*.
+- **Full Backend xUnit Suite (vs live PG16 `64|14|19`):** **`178 / 178 PASS`** (`48 s`, `0` failed, `0` skipped), Release build `0 Warning(s), 0 Error(s)`.
+- **Angular SCMS Regression:** Vitest **`25 / 25` files, `127 / 127` tests PASS** (`7.04 s`) + production build **PASS** (`6.888 s`).
+- **React Production Build:** **PASS** (`418 ms`). *(No `vitest`/`jest` test script exists in `package.json`; WhatsApp URL logic verified via Node check.)*
+- **Live Atomic Booking, Latency & Privacy Measurement (`127.0.0.1:5321` vs PG16 `5458`):** `POST /api/service-bookings` → **`201` in `88.5 ms`**, replay → **`200` in `8.0 ms`**, conflict → **`409` in `6.4 ms`**, `DB_COUNTS=bookings=1|history=1|outbox=1|status=Pending`, **`PII_IN_API_LOG=0`**.
+- **Mock Resend Transport:** Verified via `StubHandler` unit tests in `ServiceBookingNotificationOutboxTests` (`200` ID extraction, Bearer auth, `Idempotency-Key`, `429` + `Retry-After`, `422` permanent, HTML escaping, Tamil/Unicode, optional omission).
+- **Not Executed / External Prerequisites:** Dedicated React automated test runner (`package.json` has none), full multi-app live Playwright browser E2E intercepting `wa.me` + local HTTP mock Resend daemon, Resend domain/sender verification & API key provisioning, and confirming exact Render-connected Git repo/fork.
+- **Safety Boundaries:** Zero Neon/production access, zero production migrations, zero real emails/WhatsApp sends, zero Git commits/pushes/deployments, `CycleMaintenance.Phase1.Api` untouched.
+
+
+---
+
+### Execution Log — Final Launch Closure Smoke Test (2026-12-31 IST)
+
+- **Focused Live Browser E2E (`http://127.0.0.1:4179/appointment` → `.NET 10` `5325` → PG16 `64|14|19`):**
+  - `#appt-wa-consent` unchecked by default: **PASS**
+  - Synthetic booking (`Karthik Test`, `9876543210`, `Trek Marlin 7`, `Rear brake squeak`) → `FWF-20261231-0001` (`Pending`), **1 booking / 1 history / 1 `Pending` outbox row**: **PASS**
+  - Full consented WhatsApp fallback URL (`https://wa.me/918122562803?text=...`) verified with ref, name, model & notes: **PASS**
+  - Detached new-tab reservation opened cleanly (no message sent): **PASS**
+  - `1440×900` & `390×844` visual screenshots captured cleanly (`390×844` visual PASS; JS eval skipped due to prompt timeout): **PASS (Visual)**
+- **Verdict:** **GO for Owner Manual Deployment** (Resend provisioning + Neon migration + Render repo confirm + Netlify env vars).
+- **Safety Boundaries:** Zero production access, zero real emails/WhatsApp sends, zero commits/pushes/deployments, `CycleMaintenance.Phase1.Api` untouched. All temporary processes & PG16 cleaned up.
